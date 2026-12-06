@@ -22,6 +22,7 @@
     locs: [],        // per chunk: { start, end } word indexes, or null
     root: null,
     clip: null,
+    engineLabel: '', // e.g. "Lite · CPU", "Browser · WebGPU"
   };
   let settings = { ...DEFAULTS };
 
@@ -245,7 +246,12 @@
 
   async function playPayload() {
     const s = await getSettings();
-    return { chunks: state.chunks, start: state.index, voice: s.voice, speed: Number(s.speed), serverUrl: s.serverUrl };
+    // Remembered per device (storage.local): WebGPU gave broken audio here.
+    const { webgpuBroken = false } = await chrome.storage.local.get('webgpuBroken');
+    return {
+      chunks: state.chunks, start: state.index, voice: s.voice, speed: Number(s.speed), serverUrl: s.serverUrl,
+      engine: s.engine, forceWasm: s.forceWasm, idleMinutes: Number(s.browserIdleMinutes), webgpuBroken,
+    };
   }
 
   async function togglePause() {
@@ -292,6 +298,18 @@
         setStatus('playing');
         break;
       case 'paused':   setStatus('paused'); break;
+      case 'engine':
+        state.engineLabel = msg.label;
+        ensureUi().engine.textContent = msg.label;
+        break;
+      case 'model-progress':
+        showMessage(`Loading the voice model: ${msg.percent}% (the first time it downloads ~325 MB)`);
+        break;
+      case 'notice':   showMessage(msg.message); break;
+      case 'webgpu-broken':
+        chrome.storage.local.set({ webgpuBroken: true });
+        showMessage(`WebGPU gave broken audio (${msg.reason}) on this computer, so Kokoro switched to the CPU (WASM). This is remembered.`);
+        break;
       case 'ended':    setStatus('idle'); showMessage('Finished.'); break;
       case 'stopped':  setStatus('idle'); break;
       case 'error':    setStatus('error'); showMessage(msg.message); break;
@@ -341,6 +359,8 @@
         .icon { border: none; background: none; cursor: pointer; color: var(--muted);
                 font-size: 15px; padding: 2px 4px; border-radius: 6px; }
         .icon:hover, .icon.on { background: var(--soft); color: var(--fg); }
+        .engine { font-size: 10.5px; color: var(--muted); margin: -2px 0 6px; }
+        .engine:empty { display: none; }
         .sentence { font-size: 13px; color: var(--muted); max-height: 60px; overflow: hidden;
                     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
         .progress { height: 6px; margin-top: 10px; border-radius: 3px; background: var(--soft);
@@ -376,6 +396,7 @@
             <button class="icon gear" title="Options">⚙</button>
             <button class="icon close" title="Stop and close">✕</button>
           </div>
+          <div class="engine" title="Which speech engine is reading"></div>
           <div class="sentence"></div>
           <div class="progress" title="Click to jump"><div class="fill"></div></div>
           <div class="controls">
@@ -410,7 +431,7 @@
       prev: $('[data-act="prev"]'), next: $('[data-act="next"]'),
       speed: $('.speed'), launcher: $('.launcher'), gear: $('.gear'),
       settings: $('.settings'), follow: $('.follow'), voice: $('.voice'),
-      progress: $('.progress'), fill: $('.progress .fill'),
+      progress: $('.progress'), fill: $('.progress .fill'), engine: $('.engine'),
     };
     // Click anywhere on the bar to jump to that sentence.
     ui.progress.addEventListener('click', (e) => {

@@ -41,3 +41,9 @@ code, kbd { font: 12px ui-monospace, monospace; background: var(--soft); border-
 .with-button button { width: 34px; border-radius: 8px; border: 1px solid var(--border); background: var(--soft);
                       color: var(--accent); cursor: pointer; font-size: 12px; }
 .with-button button:disabled { opacity: .5; cursor: default; }
+
+.note { margin: 0 0 10px; padding: 6px 8px; border-radius: 8px; background: var(--soft); font-size: 12px; }
+.browser-opts { margin: 4px 0 10px; font-size: 13px; }
+.browser-opts summary { cursor: pointer; color: var(--muted); margin-bottom: 6px; }
+button.small { padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--soft);
+               color: inherit; cursor: pointer; font-size: 12px; margin-top: 4px; }

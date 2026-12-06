@@ -1,18 +1,27 @@
-// offscreen.js — streams raw PCM from Kokoro and plays it gaplessly.
+// offscreen.js — gets audio from an engine and plays it gaplessly.
 //
-// Pipeline for each text chunk:
-//   fetch(response_format: "pcm") → ReadableStream of bytes
-//   → Int16 little-endian samples → Float32 (-1..1) → AudioBuffer
-//   → scheduled to start exactly when the previous piece ends.
+// Two interchangeable engines produce Float32 audio (24 kHz mono):
+//   server  → our local API (GPU or Lite), streamed PCM pieces
+//   browser → Kokoro inside Chrome (WebGPU or WASM), one piece per sentence
+// The playback queue below doesn't care which one is used: every piece is
+// scheduled to start exactly when the previous one ends.
 //
 // Audio only ever lives in memory. Nothing is written to disk.
 
-const SAMPLE_RATE = 24000;           // Kokoro outputs 24 kHz mono
-const MIN_PIECE_SAMPLES = 6000;      // schedule in ≥0.25 s pieces (fewer nodes)
-const LOOKAHEAD_SECONDS = 20;        // fetch ahead ≈ 1–2 chunks, no more
-const START_DELAY = 0.05;            // small cushion so the first piece isn't late
+import * as serverEngine from './engines/serverEngine.js';
+import { BrowserEngine } from './engines/browserEngine.js';
+
+const { SAMPLE_RATE, chooseEngine, checkAudio, resolveBrowserVoice, engineLabel } = globalThis.KokoroEngines;
+const LOOKAHEAD_SECONDS = 20; // prepare ≈ 1–2 sentences ahead, no more
+const START_DELAY = 0.05;     // small cushion so the first piece isn't late
 
 let session = null; // the one reading in progress (or null)
+
+const browser = new BrowserEngine({
+  onProgress: (fraction) => session && emit(session.tabId, 'model-progress', { percent: Math.round(fraction * 100) }),
+  // The model was unloaded after idle time: nothing keeps this page busy now.
+  onUnload: () => !session && notifyIdle(),
+});
 
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg?.target !== 'offscreen') return;
@@ -24,23 +33,28 @@ chrome.runtime.onMessage.addListener((msg) => {
   }
 });
 
-// idle = true when the player has nothing left to do, so background.js may
-// close this document to free memory.
+// idle = the player has nothing left to do. background.js then closes this
+// page to free memory, unless the browser model is still loaded (it is
+// kept for `idleMinutes` so the next read starts fast).
 function emit(tabId, event, extra = {}, idle = false) {
   chrome.runtime
-    .sendMessage({ target: 'bg-event', tabId, idle, payload: { event, ...extra } })
+    .sendMessage({ target: 'bg-event', tabId, idle: idle && !browser.loaded, payload: { event, ...extra } })
     .catch(() => {});
+}
+function notifyIdle() {
+  chrome.runtime.sendMessage({ target: 'bg-event', idle: true }).catch(() => {});
 }
 
 const isCurrent = (s) => session === s;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function play({ tabId, chunks, start = 0, voice, speed, serverUrl }) {
+async function play(opts) {
+  const { tabId, chunks, start = 0, voice, speed, serverUrl } = opts;
   // A new read replaces the old one, even from another tab.
   if (session && session.tabId !== tabId) emit(session.tabId, 'stopped');
   finish(session);
 
-  const ctx = new AudioContext();
+  const ctx = new AudioContext({ sampleRate: SAMPLE_RATE });
   const s = {
     tabId, chunks, voice, speed, serverUrl, ctx,
     abort: new AbortController(),
@@ -56,67 +70,80 @@ async function play({ tabId, chunks, start = 0, voice, speed, serverUrl }) {
   emit(tabId, 'loading', { index: start });
 
   try {
+    await pickEngine(s, opts);
+    if (!isCurrent(s)) return;
     for (let i = start; i < chunks.length; i++) {
       // Backpressure: wait while plenty of audio is already queued.
       // A paused AudioContext freezes currentTime, so this also waits on pause.
       while (isCurrent(s) && s.nextTime - ctx.currentTime > LOOKAHEAD_SECONDS) await sleep(250);
       if (!isCurrent(s)) return;
-      await streamChunk(s, i);
+      await speakChunk(s, i, opts);
       if (!isCurrent(s)) return;
     }
     s.allFetched = true;
   } catch (err) {
     if (!isCurrent(s) || err.name === 'AbortError') return;
     finish(s);
-    emit(tabId, 'error', { message: describeError(err, serverUrl) }, true);
+    emit(tabId, 'error', { message: describeError(err, s) }, true);
   }
 }
 
-async function streamChunk(s, index) {
-  const res = await fetch(`${s.serverUrl}/v1/audio/speech`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'kokoro',
-      input: s.chunks[index],
-      voice: s.voice,
-      speed: s.speed,
-      response_format: 'pcm',
-      stream: true,
-    }),
-    signal: s.abort.signal,
-  });
-  if (!res.ok) {
-    const detail = (await res.text().catch(() => '')).slice(0, 200);
-    throw new Error(`Server answered ${res.status}. ${detail}`);
+// Decide server vs browser for this reading and tell the page.
+async function pickEngine(s, { engine: setting, forceWasm, webgpuBroken, idleMinutes }) {
+  const health = setting === 'browser' ? null : await serverEngine.serverHealth(s.serverUrl);
+  s.engine = chooseEngine(setting, !!health);
+  if (s.engine === 'server') {
+    emit(s.tabId, 'engine', { engine: 'server', label: engineLabel('server', { health }) });
+    return;
   }
+  // Auto fell back because the server didn't answer: say so in the label.
+  s.labelSuffix = setting === 'browser' ? '' : ' · server offline';
+  emit(s.tabId, 'engine', { engine: 'browser', label: `Browser · loading model…${s.labelSuffix}` });
+  s.backend = await browser.ensure({ forceWasm, webgpuBroken, idleMinutes });
+  emitBrowserLabel(s);
 
-  const reader = res.body.getReader();
-  let pending = new Uint8Array(0);
-  let firstPiece = true;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (value) pending = concat(pending, value);
-    // Use whole 16-bit samples only; an odd trailing byte waits for the next read.
-    const even = pending.length - (pending.length % 2);
-    const enough = done || even >= MIN_PIECE_SAMPLES * 2;
-    if (enough && even > 0) {
-      schedule(s, pending.subarray(0, even), firstPiece ? index : null);
-      firstPiece = false;
-      pending = pending.slice(even);
+  const { voice, fellBack } = resolveBrowserVoice(s.voice);
+  if (fellBack) {
+    emit(s.tabId, 'notice', { message: `Voice "${s.voice}" isn't available in the in-browser engine, using "${voice}".` });
+  }
+}
+
+function emitBrowserLabel(s) {
+  emit(s.tabId, 'engine', { engine: 'browser', device: s.backend.device, label: engineLabel('browser', s.backend) + s.labelSuffix });
+}
+
+async function speakChunk(s, index, opts) {
+  if (s.engine === 'server') {
+    let first = true;
+    for await (const piece of serverEngine.synthesize({
+      serverUrl: s.serverUrl, text: s.chunks[index], voice: s.voice, speed: s.speed, signal: s.abort.signal,
+    })) {
+      if (!isCurrent(s)) return;
+      schedule(s, piece, first ? index : null);
+      first = false;
     }
-    if (done) return;
-    if (!isCurrent(s)) { reader.cancel().catch(() => {}); return; }
+    return;
   }
+
+  let audio = await browser.synthesize(s.chunks[index], s.voice, s.speed);
+  if (!isCurrent(s)) return;
+  const check = checkAudio(audio);
+  if (!check.ok && s.backend.device === 'webgpu') {
+    // Broken WebGPU output on this GPU/driver: switch to WASM for good
+    // (the page remembers it for this device) and redo the sentence.
+    emit(s.tabId, 'webgpu-broken', { reason: check.reason });
+    s.backend = await browser.ensure({ ...opts, webgpuBroken: true });
+    emitBrowserLabel(s);
+    audio = await browser.synthesize(s.chunks[index], s.voice, s.speed);
+    if (!isCurrent(s)) return;
+  }
+  schedule(s, audio, index);
 }
 
-function schedule(s, bytes, chunkIndex) {
-  const count = bytes.length / 2;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const buffer = s.ctx.createBuffer(1, count, SAMPLE_RATE); // browser resamples
-  const channel = buffer.getChannelData(0);
-  for (let i = 0; i < count; i++) channel[i] = view.getInt16(i * 2, true) / 32768;
-
+function schedule(s, samples, chunkIndex) {
+  if (!samples.length) return;
+  const buffer = s.ctx.createBuffer(1, samples.length, SAMPLE_RATE);
+  buffer.copyToChannel(samples, 0);
   const source = s.ctx.createBufferSource();
   source.buffer = buffer;
   source.connect(s.ctx.destination);
@@ -161,7 +188,8 @@ function stop() {
   emit(tabId, 'stopped', {}, true);
 }
 
-// Release everything: network requests, timers, and the audio device.
+// Release the reading: network requests, timers, and the audio device.
+// (The browser model stays loaded until its own idle timer unloads it.)
 function finish(s) {
   if (!s) return;
   clearInterval(s.timer);
@@ -170,16 +198,12 @@ function finish(s) {
   if (session === s) session = null;
 }
 
-function concat(a, b) {
-  const out = new Uint8Array(a.length + b.length);
-  out.set(a, 0);
-  out.set(b, a.length);
-  return out;
-}
-
-function describeError(err, serverUrl) {
-  if (err instanceof TypeError) {
-    return `Can't reach the Kokoro server at ${serverUrl}. Start it with: ./server/kokoro.sh start`;
+function describeError(err, s) {
+  if (s.engine === 'server' && err instanceof TypeError) {
+    return `Can't reach the Kokoro server at ${s.serverUrl}. Start it with: ./server/kokoro.sh start (or set Engine to Auto to use the in-browser engine)`;
+  }
+  if (s.engine === 'browser' && /fetch|network/i.test(err.message)) {
+    return 'Could not download the voice model (first use needs internet, ~325 MB).';
   }
   return err.message || String(err);
 }

@@ -84,7 +84,7 @@ async function handleFromPage(msg, tabId) {
 }
 
 function onPlayerEvent(msg) {
-  toTab(msg.tabId, msg.payload);
+  if (msg.tabId !== undefined && msg.payload) toTab(msg.tabId, msg.payload);
   // `idle` = the player has nothing left to do (ended, stopped, error).
   if (msg.idle) scheduleClose();
 }
@@ -118,8 +118,9 @@ async function ensureOffscreen() {
   creating ??= chrome.offscreen
     .createDocument({
       url: OFFSCREEN_PATH,
-      reasons: ['AUDIO_PLAYBACK'],
-      justification: 'Play text-to-speech audio streamed from the local Kokoro server.',
+      // WORKERS: the in-browser engine runs the model in a Web Worker here.
+      reasons: ['AUDIO_PLAYBACK', 'WORKERS'],
+      justification: 'Play text-to-speech audio from the local Kokoro server or the in-browser Kokoro model.',
     })
     .finally(() => { creating = null; });
   await creating;

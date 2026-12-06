@@ -2,6 +2,9 @@
 // Settings go to chrome.storage.sync; every open page picks changes up live.
 
 const { DEFAULTS, HIGHLIGHT_COLORS, SPEEDS, fillVoiceSelect } = globalThis.KokoroSettings;
+const { BROWSER_VOICES } = globalThis.KokoroEngines;
+// Where the in-browser engine keeps downloads: the model (Transformers.js) and voices (kokoro-js).
+const MODEL_CACHES = ['transformers-cache', 'kokoro-voices'];
 const $ = (id) => document.getElementById(id);
 const save = (patch) => chrome.storage.sync.set(patch);
 
@@ -27,10 +30,17 @@ async function init() {
     $('swatches').append(b);
   }
 
-  for (const key of ['followAlong', 'showButton']) {
+  for (const key of ['followAlong', 'showButton', 'forceWasm']) {
     $(key).checked = s[key];
     $(key).addEventListener('change', (e) => save({ [key]: e.target.checked }));
   }
+  $('engine').value = s.engine;
+  $('engine').addEventListener('change', (e) => { save({ engine: e.target.value }); s.engine = e.target.value; refreshServer(s); });
+  $('browserIdleMinutes').value = String(s.browserIdleMinutes);
+  $('browserIdleMinutes').addEventListener('change', (e) => save({ browserIdleMinutes: Number(e.target.value) }));
+  $('clear-cache').addEventListener('click', clearModelCache);
+  showCacheSize();
+
   $('position').value = s.position;
   $('position').addEventListener('change', (e) => save({ position: e.target.value }));
 
@@ -38,14 +48,38 @@ async function init() {
   $('preview').addEventListener('click', () => previewVoice(s.serverUrl, $('voice').value));
   // Until the server answers, show the saved voice so the dropdown isn't empty.
   $('voice').replaceChildren(new Option(s.voice, s.voice, true, true));
-  try {
-    const res = await fetch(`${s.serverUrl}/v1/audio/voices`, { signal: AbortSignal.timeout(3000) });
-    if (!res.ok) throw new Error(String(res.status));
-    fillVoiceSelect($('voice'), (await res.json()).voices, s.voice);
-    setServer(true);
-  } catch {
-    setServer(false);
+  refreshServer(s);
+}
+
+// Server status + voice list. Without a server (or with Engine = In browser)
+// the list shows the voices the in-browser engine has.
+async function refreshServer(s) {
+  let voices = null;
+  if (s.engine !== 'browser') {
+    try {
+      const res = await fetch(`${s.serverUrl}/v1/audio/voices`, { signal: AbortSignal.timeout(3000) });
+      if (res.ok) voices = (await res.json()).voices;
+    } catch { /* offline */ }
   }
+  setServer(!!voices, s.engine);
+  fillVoiceSelect($('voice'), voices || BROWSER_VOICES, s.voice);
+}
+
+async function showCacheSize() {
+  try {
+    const names = (await caches.keys()).filter((n) => MODEL_CACHES.includes(n));
+    let files = 0;
+    for (const n of names) files += (await (await caches.open(n)).keys()).length;
+    $('cache-info').textContent = files ? `Model cached (${files} files).` : 'No model downloaded yet.';
+  } catch {
+    $('cache-info').textContent = '';
+  }
+}
+
+async function clearModelCache() {
+  await Promise.all(MODEL_CACHES.map((n) => caches.delete(n)));
+  await chrome.storage.local.remove('webgpuBroken'); // give WebGPU another chance
+  $('cache-info').textContent = 'Cleared. The model downloads again on next use.';
 }
 
 // Play a short sample of the chosen voice right here in the popup:
@@ -83,10 +117,19 @@ async function previewVoice(serverUrl, voice) {
   }
 }
 
-function setServer(online) {
+function setServer(online, engine = 'auto') {
+  if (engine === 'browser') {
+    $('server').textContent = 'In browser';
+    $('server').className = 'pill online';
+    $('offline-help').hidden = true;
+    $('browser-note').hidden = true;
+    return;
+  }
   $('server').textContent = online ? 'Server online' : 'Server offline';
   $('server').className = `pill ${online ? 'online' : 'offline'}`;
-  $('offline-help').hidden = online;
+  // Auto + offline is fine: the in-browser engine takes over.
+  $('offline-help').hidden = online || engine === 'auto';
+  $('browser-note').hidden = online || engine !== 'auto';
 }
 
 init();

@@ -15,11 +15,21 @@
       Start the server in a terminal:<br />
       <code>./server/kokoro.sh start</code>
     </p>
+    <p id="browser-note" class="note" hidden>Server offline: using the in-browser engine.</p>
 
     <div class="actions">
       <button id="read" class="primary">▶ Read</button>
       <button id="stop">⏹ Stop</button>
     </div>
+
+    <label>
+      Engine
+      <select id="engine">
+        <option value="auto">Auto (server if running, else in browser)</option>
+        <option value="server">Local server (GPU or Lite)</option>
+        <option value="browser">In browser (nothing to install)</option>
+      </select>
+    </label>
 
     <label>
       Voice
@@ -49,6 +59,25 @@
       Show the floating 🔊 button on pages
     </label>
 
+    <details class="browser-opts">
+      <summary>In-browser engine</summary>
+      <label class="row">
+        <input type="checkbox" id="forceWasm" />
+        Force CPU (WASM), skip WebGPU
+      </label>
+      <label class="row inline">
+        Unload model after
+        <select id="browserIdleMinutes">
+          <option value="1">1 min</option>
+          <option value="5">5 min</option>
+          <option value="15">15 min</option>
+          <option value="30">30 min</option>
+        </select>
+      </label>
+      <button id="clear-cache" class="small">Clear browser model cache</button>
+      <span id="cache-info" class="hint"></span>
+    </details>
+
     <label class="row inline">
       Button corner
       <select id="position">
@@ -65,6 +94,7 @@
     </p>
 
     <script src="../lib/settings.js"></script>
+    <script src="../lib/engines.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

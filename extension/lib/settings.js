@@ -23,6 +23,9 @@
     position: 'right',     // which corner: 'right' or 'left'
     highlight: 'yellow',   // id from HIGHLIGHT_COLORS
     followAlong: true,     // scroll so the sentence being read stays visible
+    engine: 'auto',        // 'auto' (server if running, else browser) | 'server' | 'browser'
+    forceWasm: false,      // browser engine: skip WebGPU, always use the CPU
+    browserIdleMinutes: 5, // browser engine: unload the model after this idle time
   };
 
   const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];

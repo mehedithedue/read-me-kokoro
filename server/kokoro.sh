@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # kokoro.sh — one on/off switch for the local Kokoro TTS server.
 #
-# Two ways to run the same server (same API on http://127.0.0.1:8880):
+# Three ways to run a server with the same API on http://127.0.0.1:8880:
+#   lite    small CPU server (ONNX, ~270 MB in total, no sudo)  <- start here
+#   venv    Kokoro-FastAPI in a Python virtualenv, NVIDIA GPU (~6 GB)
 #   docker  Kokoro-FastAPI image via Docker Compose
-#   venv    Kokoro-FastAPI from source in a Python virtualenv (no Docker)
 #
 # Usage:
+#   ./server/kokoro.sh setup-lite              one-time install for lite mode
 #   ./server/kokoro.sh setup-venv [--cpu]      one-time install for venv mode
-#   ./server/kokoro.sh start [docker|venv] [--cpu]   default mode: KOKORO_MODE in .env
+#   ./server/kokoro.sh start [lite|venv|docker] [--cpu]   default: KOKORO_MODE in .env
 #   ./server/kokoro.sh stop                    stops EVERYTHING, frees GPU + port
 #   ./server/kokoro.sh status
 #   ./server/kokoro.sh logs
@@ -34,6 +36,17 @@ RUN_DIR="$SERVER_DIR/.run"
 PID_FILE="$RUN_DIR/kokoro-venv.pid"
 LOG_FILE="$RUN_DIR/kokoro-venv.log"
 EXTRA_FILE="$SRC_DIR/.installed-extra"   # remembers gpu vs cpu install
+
+# lite mode: small ONNX server (server/lite/kokoro_lite.py); its venv and
+# model files live in server/.lite (git-ignored).
+LITE_DIR="$SERVER_DIR/.lite"
+LITE_PID_FILE="$RUN_DIR/kokoro-lite.pid"
+LITE_LOG_FILE="$RUN_DIR/kokoro-lite.log"
+LITE_MODEL_URL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
+LITE_FILES=(
+  "kokoro-v1.0.int8.onnx 6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb"
+  "voices-v1.0.bin bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
+)
 
 COMPOSE_GPU="$SERVER_DIR/docker-compose.gpu.yml"
 COMPOSE_CPU="$SERVER_DIR/docker-compose.cpu.yml"
@@ -62,10 +75,22 @@ espeak_data_dir() {
   return 1
 }
 
-venv_pid() {
-  [[ -f "$PID_FILE" ]] || return 1
-  local pid; pid=$(<"$PID_FILE")
+pid_from() { # $1 = pid file
+  [[ -f "$1" ]] || return 1
+  local pid; pid=$(<"$1")
   kill -0 "$pid" 2>/dev/null && echo "$pid"
+}
+venv_pid() { pid_from "$PID_FILE"; }
+lite_pid() { pid_from "$LITE_PID_FILE"; }
+
+# SIGTERM to a whole process group, SIGKILL if it hasn't exited within 15s.
+kill_group() { # $1 = pid (group leader), $2 = name
+  local pid=$1
+  info "Stopping $2 (process group $pid)"
+  kill -TERM -- "-$pid" 2>/dev/null || true
+  for _ in {1..15}; do kill -0 "$pid" 2>/dev/null || return 0; sleep 1; done
+  warn "Still running, forcing"
+  kill -KILL -- "-$pid" 2>/dev/null || true
 }
 
 docker_running() {
@@ -120,13 +145,38 @@ cmd_setup_venv() {
   espeak_data_dir >/dev/null || warn "espeak-ng is missing — install it: sudo apt install -y espeak-ng"
 }
 
+# ---------------------------------------------------------------- setup-lite
+cmd_setup_lite() {
+  command -v uv >/dev/null || die "uv is required: curl -LsSf https://astral.sh/uv/install.sh | sh"
+  mkdir -p "$LITE_DIR/models"
+
+  info "Installing Python packages (~150 MB, CPU only)"
+  [[ -x "$LITE_DIR/venv/bin/python" ]] || uv venv -q --python 3.12 "$LITE_DIR/venv"
+  UV_HTTP_TIMEOUT=120 uv pip install -q --python "$LITE_DIR/venv/bin/python" -r "$SERVER_DIR/lite/requirements.txt"
+
+  local entry name sum file
+  for entry in "${LITE_FILES[@]}"; do
+    read -r name sum <<<"$entry"
+    file="$LITE_DIR/models/$name"
+    if [[ -f "$file" ]] && echo "$sum  $file" | sha256sum -c --status; then
+      ok "$name already downloaded"; continue
+    fi
+    info "Downloading $name"
+    curl -fL --retry 5 --progress-bar -o "$file.part" "$LITE_MODEL_URL/$name"
+    echo "$sum  $file.part" | sha256sum -c --status || { rm -f "$file.part"; die "$name: checksum mismatch, download again"; }
+    mv "$file.part" "$file"
+  done
+  ok "lite ready ($(du -sh "$LITE_DIR" | cut -f1)). Start it: $0 start lite"
+}
+
 # --------------------------------------------------------------------- start
 cmd_start() {
   # Default mode comes from server/.env (KOKORO_MODE=venv|docker).
   local mode=${KOKORO_MODE:-docker} device=gpu arg
   for arg in "$@"; do
     case "$arg" in
-      docker|venv) mode=$arg ;;
+      docker|venv|lite) mode=$arg ;;
+      --lite)      mode=lite ;;
       --cpu)       device=cpu ;;
       *)           die "unknown option: $arg" ;;
     esac
@@ -138,7 +188,9 @@ cmd_start() {
   fi
   port_in_use && die "Port $PORT is busy (another program?). Run: $0 stop"
 
-  if [[ $mode == docker ]]; then
+  if [[ $mode == lite ]]; then
+    start_lite
+  elif [[ $mode == docker ]]; then
     local file=$COMPOSE_GPU; [[ $device == cpu ]] && file=$COMPOSE_CPU
     info "Starting Docker server ($device)"
     docker compose -f "$file" up -d
@@ -148,12 +200,31 @@ cmd_start() {
 
   info "Waiting for $HEALTH_URL ..."
   if wait_healthy 180; then
-    ok "Kokoro is up: http://127.0.0.1:$PORT/web/   (GPU memory: $(gpu_mem))"
+    if [[ $mode == lite ]]; then ok "Kokoro lite is up: http://127.0.0.1:$PORT  (CPU, $(lite_rss))"
+    else ok "Kokoro is up: http://127.0.0.1:$PORT/web/   (GPU memory: $(gpu_mem))"; fi
   else
     warn "Server did not become healthy in 180s. Recent logs:"
     cmd_logs --tail 2>/dev/null | tail -n 20
     exit 1
   fi
+}
+
+lite_rss() {
+  local pid; pid=$(lite_pid) || { echo "not running"; return; }
+  echo "RAM: $(( $(awk '/VmRSS/{print $2}' "/proc/$pid/status") / 1024 )) MB"
+}
+
+start_lite() {
+  [[ -x "$LITE_DIR/venv/bin/python" && -f "$LITE_DIR/models/voices-v1.0.bin" ]] ||
+    die "lite mode not installed. Run: $0 setup-lite"
+  mkdir -p "$RUN_DIR"
+  info "Starting lite server (CPU), log: $LITE_LOG_FILE"
+  # Same reasons as venv mode: own process group for a clean stop.
+  (
+    export KOKORO_PORT="$PORT" PYTHONUNBUFFERED=1
+    exec setsid "$LITE_DIR/venv/bin/python" "$SERVER_DIR/lite/kokoro_lite.py"
+  ) >"$LITE_LOG_FILE" 2>&1 </dev/null &
+  echo $! > "$LITE_PID_FILE"
 }
 
 start_venv() {
@@ -198,17 +269,10 @@ cmd_stop() {
 
   # venv: polite SIGTERM to the whole process group, then SIGKILL if it
   # hasn't exited within 15s.
-  if pid=$(venv_pid); then
-    info "Stopping venv server (process group $pid)"
-    kill -TERM -- "-$pid" 2>/dev/null || true
-    for _ in {1..15}; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-    if kill -0 "$pid" 2>/dev/null; then
-      warn "Still running — forcing"
-      kill -KILL -- "-$pid" 2>/dev/null || true
-    fi
-    stopped=1
-  fi
+  if pid=$(venv_pid); then kill_group "$pid" "venv server"; stopped=1; fi
   rm -f "$PID_FILE"
+  if pid=$(lite_pid); then kill_group "$pid" "lite server"; stopped=1; fi
+  rm -f "$LITE_PID_FILE"
 
   # Safety net: a stray server from *our* venv (e.g. lost PID file). Match on
   # the command AND the process's working dir, so we never touch another
@@ -248,6 +312,7 @@ cmd_status() {
   local pid any=0 name
   for name in $(docker_running); do ok "Docker: $name running"; any=1; done
   if pid=$(venv_pid); then ok "venv: running (pid $pid)"; any=1; fi
+  if pid=$(lite_pid); then ok "lite: running (pid $pid, $(lite_rss))"; any=1; fi
   [[ $any == 1 ]] || info "No Kokoro server running"
   if is_healthy; then ok "Health: $HEALTH_URL OK"; else info "Health: not responding"; fi
   info "GPU memory: $(gpu_mem)"
@@ -258,15 +323,17 @@ cmd_logs() {
   local follow=-f; [[ "${1:-}" == "--tail" ]] && follow=""
   local name; name=$(docker_running | head -n1)
   if [[ -n "$name" ]]; then docker logs $follow --tail 50 "$name"
+  elif lite_pid >/dev/null; then tail $follow -n 50 "$LITE_LOG_FILE"
   elif [[ -f "$LOG_FILE" ]]; then tail $follow -n 50 "$LOG_FILE"
   else die "No logs found (is the server running?)"; fi
 }
 
 case "${1:-}" in
   setup-venv) shift; cmd_setup_venv "$@" ;;
+  setup-lite) cmd_setup_lite ;;
   start)      shift; cmd_start "$@" ;;
   stop)       cmd_stop ;;
   status)     cmd_status ;;
   logs)       shift; cmd_logs "$@" ;;
-  *)          sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *)          sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

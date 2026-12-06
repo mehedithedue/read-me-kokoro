@@ -10,7 +10,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const ROOT = new URL('..', import.meta.url).pathname;
-const SKIP = new Set(['node_modules', '.git', '.kokoro-fastapi', '.run']);
+const SKIP = new Set(['node_modules', '.git', '.kokoro-fastapi', '.run', '.lite']);
 let failures = 0;
 const fail = (msg) => { console.error(`✘ ${msg}`); failures++; };
 

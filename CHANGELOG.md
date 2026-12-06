@@ -7,6 +7,7 @@ and this project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Lite server mode: `./server/kokoro.sh setup-lite` and `start lite`. A small CPU server (`server/lite/kokoro_lite.py`, int8 ONNX via kokoro-onnx) with the same API, ~270 MB instead of ~6 GB, no sudo, ~200–400 MB RAM, unloads when idle. The extension works with it unchanged.
 - Start reading anywhere: Alt+click any text, or right-click → "Read from here".
 - Clickable progress bar in the floating player to jump through the text.
 - Voice preview button (▶) in the popup.

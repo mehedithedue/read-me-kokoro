@@ -29,6 +29,26 @@ Median of 5 runs.
 
 Median of 3 runs. Started with `./server/kokoro.sh start venv --cpu`.
 
+## Lite server (int8 ONNX, CPU): same Ryzen 5 3600
+
+| Text | Time to first audio | Total time | Audio length | RTF | Speed vs real time |
+|---|---|---|---|---|---|
+| sentence (82 chars) | 1565 ms | 1.57 s | 5.0 s | 0.313 | 3x |
+| paragraph (510 chars) | 5943 ms | 10.79 s | 33.3 s | 0.324 | 3x |
+
+Median of 3 runs. Started with `./server/kokoro.sh start lite` (6 threads).
+Same speed as the full CPU server at **~270 MB on disk instead of ~6 GB**.
+
+| Lite memory | RAM |
+|---|---|
+| Model loaded, idle | ~195 MB |
+| While speaking (sentence-sized text) | ~400 MB |
+| After idle unload | ~140 MB (reload 0.4 s) |
+
+Threads (one 150-character sentence): 6 threads 3.3×, 12 threads 2.9×.
+Turning off ONNX Runtime's memory arena cut idle RAM but was 25% slower and
+peaked at 1.4 GB, so it stays on.
+
 ## What this means for the extension
 
 The extension sends **one sentence per request**, so the "sentence" row is

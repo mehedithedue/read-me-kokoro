@@ -20,12 +20,14 @@ All commands run from the repository root (`kokoro-reader/`).
 | What | Command |
 |---|---|
 | Start (default mode from `server/.env`) | `./server/kokoro.sh start` |
+| Start the light CPU server | `./server/kokoro.sh start lite` |
 | Start without Docker | `./server/kokoro.sh start venv` |
 | Start with Docker | `./server/kokoro.sh start docker` |
 | Start on CPU only | `./server/kokoro.sh start venv --cpu` or `start docker --cpu` |
 | **Stop everything** | `./server/kokoro.sh stop` |
 | Is it running? | `./server/kokoro.sh status` |
 | Watch the logs | `./server/kokoro.sh logs` (Ctrl+C to quit) |
+| One-time lite install (~270 MB, no sudo) | `./server/kokoro.sh setup-lite` |
 | One-time venv install | `./server/kokoro.sh setup-venv` (`--cpu` for CPU-only machines) |
 | Check Docker can see the GPU | `./server/scripts/check-gpu.sh` |
 | Test the running server | `./server/scripts/test-tts.sh` (`--play` to hear it) |
@@ -63,7 +65,34 @@ automatically (that one sentence takes ~2 s instead of ~0.3 s). Set it to
 
 ---
 
-## The two run modes
+## Lite mode: the small CPU server
+
+For laptops without an NVIDIA GPU, or when you don't want 6 GB of PyTorch
+and CUDA. `server/lite/kokoro_lite.py` is a ~200-line Python server that
+answers the same API as Kokoro-FastAPI (`/health`, `/v1/audio/voices`,
+`/v1/audio/speech` with streamed PCM), so the extension works unchanged.
+
+| | lite | venv (GPU) |
+|---|---|---|
+| Disk | **~270 MB** (150 MB packages + 92 MB model + 28 MB voices) | ~6 GB |
+| Needs | `uv` only (espeak-ng is bundled, no sudo) | NVIDIA driver, `uv`, `sudo apt install espeak-ng` |
+| Speed (Ryzen 5 3600) | 3× real time, first audio ~1.2–1.7 s | 17× real time, first audio ~0.3 s |
+| Memory | ~200 MB ready, ~400 MB speaking, ~140 MB after idle unload | ~850 MB GPU + ~1.7 GB RAM |
+| Voices | 54 | 72 |
+
+How it's small: it runs the **int8 ONNX** export of the same Kokoro-82M
+model (from [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx), MIT)
+with ONNX Runtime instead of PyTorch. `setup-lite` checks both model files
+against fixed SHA-256 checksums. Only `response_format: "pcm"` is supported
+(that's all the extension uses).
+
+```bash
+./server/kokoro.sh setup-lite    # one time
+./server/kokoro.sh start lite    # or set KOKORO_MODE=lite in server/.env
+./server/kokoro.sh stop          # same stop as every mode
+```
+
+## The two Kokoro-FastAPI run modes
 
 Both run the same Kokoro-FastAPI release (**v0.10.0**) with the same locked
 Python packages, and serve the same API on the same port. The extension

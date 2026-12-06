@@ -46,3 +46,8 @@ Thumbs.db
 # --- venv-mode server (cloned upstream source, venv, PID + logs) ---
 server/.kokoro-fastapi/
 server/.run/
+server/.lite/
+
+# Python bytecode
+__pycache__/
+*.pyc

@@ -1,0 +1,44 @@
+# --- Secrets: never commit real config ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- Model weights (large, downloaded at runtime by the server) ---
+*.pth
+*.pt
+*.onnx
+*.bin
+*.safetensors
+models/
+server/models/
+server/voices/
+
+# --- Generated audio (test/benchmark output) ---
+*.mp3
+*.wav
+*.ogg
+*.opus
+*.flac
+*.pcm
+*.aac
+server/output/
+
+# --- Node ---
+node_modules/
+npm-debug.log*
+coverage/
+
+# --- Extension packaging ---
+*.crx
+*.zip
+extension/*.pem
+
+# --- OS / editor clutter ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*~

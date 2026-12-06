@@ -4,8 +4,11 @@
 // 2. manifest.json is valid JSON and every file it points to exists.
 // 3. Every shell script parses (bash -n).
 // 4. No secrets or audio files are tracked by git.
+// 5. Vendored files match the SHA-256 listed in extension/vendor/README.md
+//    (they are third-party builds, so they're verified instead of parsed).
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
@@ -25,8 +28,11 @@ function walk(dir, out = []) {
 }
 const files = walk(ROOT);
 
-// 1. JavaScript syntax
-for (const f of files.filter((f) => /\.(m?js)$/.test(f))) {
+const VENDOR = join(ROOT, 'extension', 'vendor');
+const isVendored = (f) => f.startsWith(VENDOR);
+
+// 1. JavaScript syntax (our own code)
+for (const f of files.filter((f) => /\.(m?js)$/.test(f) && !isVendored(f))) {
   try { execFileSync(process.execPath, ['--check', f], { stdio: 'pipe' }); }
   catch (e) { fail(`${relative(ROOT, f)}: ${e.stderr.toString().split('\n').slice(0, 4).join(' ')}`); }
 }
@@ -61,6 +67,22 @@ try {
     /(^|\/)\.env$|\.(pem|key|mp3|wav|ogg|opus|flac|pcm|pth|onnx|safetensors)$/i.test(f));
   for (const f of bad) fail(`must not be tracked by git: ${f}`);
 } catch { /* not a git checkout (e.g. a downloaded zip): skip */ }
+
+// 5. Vendored files: every listed file exists and matches its checksum
+const vendorReadme = join(VENDOR, 'README.md');
+if (existsSync(vendorReadme)) {
+  const rows = [...readFileSync(vendorReadme, 'utf8').matchAll(/^\| `([^`]+)` \|.*`([0-9a-f]{64})` \|$/gm)];
+  if (!rows.length) fail('extension/vendor/README.md lists no checksums');
+  for (const [, file, sum] of rows) {
+    const path = join(VENDOR, file);
+    if (!existsSync(path)) { fail(`vendored file missing: ${file}`); continue; }
+    const actual = createHash('sha256').update(readFileSync(path)).digest('hex');
+    if (actual !== sum) fail(`vendored file changed: ${file} (sha256 ${actual})`);
+  }
+  for (const f of files.filter((f) => isVendored(f) && /\.(m?js|wasm)$/.test(f))) {
+    if (!rows.some(([, file]) => join(VENDOR, file) === f)) fail(`vendored file not listed in vendor/README.md: ${relative(VENDOR, f)}`);
+  }
+}
 
 if (failures) {
   console.error(`\n${failures} problem(s) found.`);

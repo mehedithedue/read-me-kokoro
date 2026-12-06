@@ -9,7 +9,8 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -32,10 +33,20 @@ const VENDOR = join(ROOT, 'extension', 'vendor');
 const isVendored = (f) => f.startsWith(VENDOR);
 
 // 1. JavaScript syntax (our own code)
+// ES modules (offscreen page, engines) are checked as modules via a temp .mjs copy.
+const tmp = mkdtempSync(join(tmpdir(), 'kokoro-lint-'));
+const isModule = (src) => /^\s*(import|export)\s/m.test(src);
 for (const f of files.filter((f) => /\.(m?js)$/.test(f) && !isVendored(f))) {
-  try { execFileSync(process.execPath, ['--check', f], { stdio: 'pipe' }); }
+  let target = f;
+  if (f.endsWith('.js') && isModule(readFileSync(f, 'utf8'))) {
+    target = join(tmp, 'check.mjs');
+    writeFileSync(target, readFileSync(f));
+  }
+  try { execFileSync(process.execPath, ['--check', target], { stdio: 'pipe' }); }
   catch (e) { fail(`${relative(ROOT, f)}: ${e.stderr.toString().split('\n').slice(0, 4).join(' ')}`); }
 }
+
+rmSync(tmp, { recursive: true, force: true });
 
 // 2. Manifest references
 const extDir = join(ROOT, 'extension');

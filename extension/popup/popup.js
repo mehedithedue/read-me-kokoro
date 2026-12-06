@@ -35,6 +35,7 @@ async function init() {
   $('position').addEventListener('change', (e) => save({ position: e.target.value }));
 
   $('voice').addEventListener('change', (e) => save({ voice: e.target.value }));
+  $('preview').addEventListener('click', () => previewVoice(s.serverUrl, $('voice').value));
   // Until the server answers, show the saved voice so the dropdown isn't empty.
   $('voice').replaceChildren(new Option(s.voice, s.voice, true, true));
   try {
@@ -43,6 +44,41 @@ async function init() {
     fillVoiceSelect($('voice'), (await res.json()).voices, s.voice);
     setServer(true);
   } catch {
+    setServer(false);
+  }
+}
+
+// Play a short sample of the chosen voice right here in the popup:
+// raw PCM → Web Audio, nothing saved (same approach as the player).
+let previewCtx = null;
+async function previewVoice(serverUrl, voice) {
+  const button = $('preview');
+  button.disabled = true;
+  try {
+    const name = voice.slice(3).replace(/_/g, ' ');
+    const res = await fetch(`${serverUrl}/v1/audio/speech`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'kokoro', voice, response_format: 'pcm', stream: false,
+        input: `Hi, I'm ${name}. This is how I sound when I read for you.`,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) throw new Error(String(res.status));
+    const bytes = new DataView(await res.arrayBuffer());
+    previewCtx?.close();
+    previewCtx = new AudioContext();
+    const buffer = previewCtx.createBuffer(1, bytes.byteLength >> 1, 24000);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < channel.length; i++) channel[i] = bytes.getInt16(i * 2, true) / 32768;
+    const source = previewCtx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(previewCtx.destination);
+    source.onended = () => { button.disabled = false; };
+    source.start();
+  } catch {
+    button.disabled = false;
     setServer(false);
   }
 }

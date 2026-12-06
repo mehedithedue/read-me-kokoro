@@ -11,19 +11,22 @@
 importScripts('lib/settings.js'); // KokoroSettings.DEFAULTS
 
 const OFFSCREEN_PATH = 'offscreen.html';
-const MENU_ID = 'kokoro-read';
+const MENU_READ = 'kokoro-read';
+const MENU_FROM_HERE = 'kokoro-read-from-here';
 const CLOSE_AFTER_IDLE_MS = 3000; // free the audio page soon after reading ends
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({
-    id: MENU_ID,
-    title: 'Read with Kokoro',
-    contexts: ['selection', 'page'],
+  // removeAll first: on an update, re-creating an existing id would fail.
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: MENU_READ, title: 'Read with Kokoro', contexts: ['selection', 'page'] });
+    chrome.contextMenus.create({ id: MENU_FROM_HERE, title: 'Read from here', contexts: ['page', 'link'] });
   });
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === MENU_ID && tab?.id !== undefined) toTab(tab.id, { event: 'read' });
+  if (tab?.id === undefined) return;
+  if (info.menuItemId === MENU_READ) toTab(tab.id, { event: 'read' });
+  if (info.menuItemId === MENU_FROM_HERE) toTab(tab.id, { event: 'read-from-here' });
 });
 
 chrome.commands.onCommand.addListener((command, tab) => {

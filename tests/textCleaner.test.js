@@ -34,3 +34,10 @@ test('handles empty and non-string input', () => {
   assert.equal(cleanText(''), '');
   assert.equal(cleanText(null), '');
 });
+
+test('removes citation and footnote markers', () => {
+  assert.equal(cleanText('Paris is big.[1] It grew fast [2, 3] and again [4–6].'), 'Paris is big. It grew fast and again.');
+  assert.equal(cleanText('A claim[citation needed] here.[edit]'), 'A claim here.');
+  // but keeps real bracketed words and markdown links
+  assert.equal(cleanText('See [the docs](https://x.dev) [optional] part.'), 'See the docs [optional] part.');
+});

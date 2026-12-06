@@ -23,7 +23,10 @@
 
     <label>
       Voice
-      <select id="voice"></select>
+      <span class="with-button">
+        <select id="voice"></select>
+        <button id="preview" title="Hear this voice">▶</button>
+      </span>
     </label>
 
     <label>
@@ -57,7 +60,8 @@
     <p class="hint">
       <kbd>Alt</kbd>+<kbd>R</kbd> read / pause · <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> stop.<br />
       Reads your selection; with nothing selected, the last AI reply
-      (ChatGPT, Claude, Gemini…) or the page.
+      (ChatGPT, Claude, Gemini…) or the page. <kbd>Alt</kbd>+click any text
+      to start reading from there.
     </p>
 
     <script src="../lib/settings.js"></script>

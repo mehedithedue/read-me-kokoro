@@ -10,7 +10,7 @@
 
   const { cleanText, chunkText, tokenize, locateChunks, WORD, CODE_BLOCK_SPOKEN } = globalThis.KokoroText;
   const { DEFAULTS, HIGHLIGHT_COLORS, SPEEDS, fillVoiceSelect } = globalThis.KokoroSettings;
-  const { findLastAiReply } = globalThis.KokoroSites;
+  const { findLastAiReply, findAiReplyContaining } = globalThis.KokoroSites;
 
   // idle → loading → playing ⇄ paused → idle   (or error)
   const state = {
@@ -50,9 +50,61 @@
       return { kind: 'AI reply', text: skipCode(reply.innerText, [...reply.querySelectorAll('pre')]), root: reply };
     }
     // 4. Otherwise the main content of the page
-    const root = document.querySelector('article') ||
-      document.querySelector('main, [role="main"]') || document.body;
+    const root = findMainContent();
     return { kind: 'page', text: skipCode(root.innerText, [...root.querySelectorAll('pre')]), root };
+  }
+
+  // The element holding the page's main text, so menus, sidebars and
+  // footers aren't read. Uses the page's own tags when they're clear;
+  // otherwise picks the element whose direct <p> children hold the most
+  // text (a cheap "readability" heuristic: no layout, one pass).
+  function findMainContent() {
+    const articles = document.querySelectorAll('article');
+    if (articles.length === 1 && articles[0].textContent.trim().length > 200) return articles[0];
+    const main = document.querySelector('main, [role="main"]');
+    if (main && main.textContent.trim().length > 200) return main;
+
+    const score = new Map();
+    for (const p of document.querySelectorAll('p')) {
+      const length = p.textContent.trim().length;
+      if (length < 40 || !p.parentElement) continue; // skip captions, buttons
+      score.set(p.parentElement, (score.get(p.parentElement) || 0) + length);
+    }
+    let best = null;
+    let bestScore = 0;
+    for (const [el, value] of score) if (value > bestScore) { best = el; bestScore = value; }
+    return bestScore >= 300 ? best : document.body;
+  }
+
+  // "Read from here": the element to read when the user points at `node`.
+  function getSourceAt(node) {
+    const reply = findAiReplyContaining(node, location.hostname);
+    const main = findMainContent();
+    const root = reply || (main.contains(node) ? main : document.body);
+    return {
+      kind: reply ? 'AI reply' : 'page',
+      text: skipCode(root.innerText, [...root.querySelectorAll('pre')]),
+      root,
+    };
+  }
+
+  // Text position under the mouse pointer (Chrome 128+ has the standard
+  // caretPositionFromPoint; older versions the WebKit caretRangeFromPoint).
+  function caretAt(x, y) {
+    const pos = document.caretPositionFromPoint?.(x, y);
+    if (pos?.offsetNode) return { node: pos.offsetNode, offset: pos.offset };
+    const range = document.caretRangeFromPoint?.(x, y);
+    return range ? { node: range.startContainer, offset: range.startOffset } : null;
+  }
+
+  // Index of the first indexed word that ends after the caret, or -1.
+  function wordIndexAt(pos, caret) {
+    const here = document.createRange();
+    here.setStart(caret.node, caret.offset);
+    for (let i = 0; i < pos.length; i++) {
+      if (pos[i].node.isConnected && here.comparePoint(pos[i].node, pos[i].end) >= 0) return i;
+    }
+    return -1;
   }
 
   // Rendered pages have no ``` fences, so replace each <pre> block's text.
@@ -141,8 +193,9 @@
 
   // ------------------------------------------------------------- commands
 
-  async function startReading() {
-    const source = getSource();
+  // caret: optional { node, offset } to start from ("read from here").
+  async function startReading(caret) {
+    const source = caret ? getSourceAt(caret.node) : getSource();
     const chunks = chunkText(cleanText(source.text || ''));
     if (!chunks.length) {
       showMessage('Nothing to read here. Select some text first.');
@@ -154,8 +207,34 @@
     state.clip = source.clip || null;
     state.words = state.root ? buildWordIndex(state.root, state.clip) : null;
     state.locs = state.words ? locateChunks(state.words.words, chunks) : [];
-    playFrom(0);
+
+    let start = 0;
+    if (caret && state.words) {
+      const word = wordIndexAt(state.words.pos, caret);
+      const chunk = word < 0 ? -1 : state.locs.findIndex((loc) => loc && loc.end >= word);
+      if (chunk >= 0) start = chunk;
+    }
+    playFrom(start);
   }
+
+  function readFromPoint(x, y) {
+    const caret = caretAt(x, y);
+    if (caret && !ui?.host.contains(caret.node)) startReading(caret);
+  }
+
+  // Alt+click any text: start reading from there. Capture phase + stop, so
+  // the page (or Chrome's Alt+click = download link) doesn't also react.
+  document.addEventListener('click', (e) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+    if (ui && e.composedPath().includes(ui.host)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    readFromPoint(e.clientX, e.clientY);
+  }, true);
+
+  // Remember where the context menu was opened, for "Read from here".
+  let lastContextPoint = null;
+  document.addEventListener('contextmenu', (e) => { lastContextPoint = { x: e.clientX, y: e.clientY }; }, true);
 
   async function playFrom(index) {
     if (!state.chunks.length) return;
@@ -200,6 +279,10 @@
     if (msg?.target !== 'content') return;
     switch (msg.event) {
       case 'read':     startReading(); break;
+      case 'read-from-here':
+        if (lastContextPoint) readFromPoint(lastContextPoint.x, lastContextPoint.y);
+        else startReading();
+        break;
       case 'stop':     stopReading(); break;
       case 'hotkey':   ['idle', 'error'].includes(state.status) ? startReading() : togglePause(); break;
       case 'loading':  setStatus('loading'); break;
@@ -260,6 +343,11 @@
         .icon:hover, .icon.on { background: var(--soft); color: var(--fg); }
         .sentence { font-size: 13px; color: var(--muted); max-height: 60px; overflow: hidden;
                     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+        .progress { height: 6px; margin-top: 10px; border-radius: 3px; background: var(--soft);
+                    cursor: pointer; position: relative; }
+        .progress:hover { height: 8px; margin-top: 9px; }
+        .progress .fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px;
+                          background: var(--accent); width: 0; transition: width .2s; }
         .controls { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
         button.ctl { width: 34px; height: 34px; border-radius: 50%; border: none; cursor: pointer;
                      background: var(--soft); color: var(--accent); font-size: 14px; }
@@ -289,6 +377,7 @@
             <button class="icon close" title="Stop and close">✕</button>
           </div>
           <div class="sentence"></div>
+          <div class="progress" title="Click to jump"><div class="fill"></div></div>
           <div class="controls">
             <button class="ctl" data-act="prev" title="Previous sentence">⏮</button>
             <button class="ctl main" data-act="toggle" title="Pause / resume (Alt+R)">⏸</button>
@@ -321,7 +410,15 @@
       prev: $('[data-act="prev"]'), next: $('[data-act="next"]'),
       speed: $('.speed'), launcher: $('.launcher'), gear: $('.gear'),
       settings: $('.settings'), follow: $('.follow'), voice: $('.voice'),
+      progress: $('.progress'), fill: $('.progress .fill'),
     };
+    // Click anywhere on the bar to jump to that sentence.
+    ui.progress.addEventListener('click', (e) => {
+      if (!state.chunks.length) return;
+      const r = ui.progress.getBoundingClientRect();
+      const fraction = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 0.999);
+      playFrom(Math.floor(fraction * state.chunks.length));
+    });
 
     ui.launcher.addEventListener('click', () =>
       (['idle', 'error'].includes(state.status) ? startReading() : togglePause()));
@@ -381,6 +478,8 @@
     u.prev.disabled = !active || state.index <= 0;
     u.next.disabled = !active || state.index >= state.chunks.length - 1;
     if (active && state.chunks.length) u.sentence.textContent = state.chunks[state.index] || '';
+    u.fill.style.width = state.chunks.length && status !== 'idle'
+      ? `${((state.index + 1) / state.chunks.length) * 100}%` : '0';
 
     if (status === 'playing') highlightChunk(state.index);
     else if (status !== 'paused' && status !== 'loading') clearHighlight();

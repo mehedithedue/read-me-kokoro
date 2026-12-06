@@ -35,3 +35,9 @@ label.row.inline select { width: auto; margin: 0 0 0 auto; }
 #offline-help { background: #fff6e5; color: #5c3b00; border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; }
 code, kbd { font: 12px ui-monospace, monospace; background: var(--soft); border-radius: 4px; padding: 1px 4px; }
 .hint { color: var(--muted); font-size: 12px; margin: 12px 0 0; }
+
+.with-button { display: flex; gap: 6px; margin-top: 4px; }
+.with-button select { margin-top: 0; flex: 1; min-width: 0; }
+.with-button button { width: 34px; border-radius: 8px; border: 1px solid var(--border); background: var(--soft);
+                      color: var(--accent); cursor: pointer; font-size: 12px; }
+.with-button button:disabled { opacity: .5; cursor: default; }

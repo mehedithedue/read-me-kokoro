@@ -22,6 +22,10 @@
     t = t.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1');
     t = t.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
 
+    // Citation and footnote markers: "[1]", "[2, 3]", "[4–6]", Wikipedia's
+    // "[citation needed]" / "[edit]". Read aloud they're just noise.
+    t = t.replace(/\s?\[(?:\d+(?:\s*[,–-]\s*\d+)*|citation needed|edit|note \d+|[a-z])\]/gi, '');
+
     // Bare URLs are unreadable ("h t t p s colon slash slash…") → "link".
     t = t.replace(/\b(?:https?:\/\/|www\.)[^\s<>()]+/gi, 'link');
 

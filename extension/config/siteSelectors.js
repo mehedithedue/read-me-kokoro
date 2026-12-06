@@ -50,7 +50,19 @@
     return null;
   }
 
-  const api = { SITES, findLastAiReply };
+  // The AI reply that contains `node` (for "read from here"), or null.
+  function findAiReplyContaining(node, hostname) {
+    const site = SITES.find((s) => s.host.test(hostname));
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    if (!site || !el) return null;
+    for (const selector of site.selectors) {
+      const reply = el.closest(selector);
+      if (reply) return reply;
+    }
+    return null;
+  }
+
+  const api = { SITES, findLastAiReply, findAiReplyContaining };
   root.KokoroSites = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

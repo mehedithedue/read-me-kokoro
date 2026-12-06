@@ -42,6 +42,8 @@ one or two plain sentences each.
 
 ## Engineering practice
 
+- **AGENTS.md** is a plain Markdown file that AI coding tools read before working on a repo. One shared file (with small pointers for Claude Code and Cursor) keeps every tool following the same rules.
+
 - **Conventional Commits** (`feat:`, `fix:`, `docs:`, `chore:`, `ci:`) make history readable and changelogs easy.
 - **Test the logic without the browser.** Text cleaning, chunking and locating are pure functions, so `node:test` covers them in milliseconds. A headless Chrome test then covers the real wiring.
 - **Measure before deciding.** The audio format, the chunk size and the idle timeout were all chosen from measured numbers, not guesses.

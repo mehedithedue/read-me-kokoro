@@ -141,6 +141,8 @@ kokoro-reader/
 
 ## Development
 
+Working with an AI coding agent? Project rules and commands are in [AGENTS.md](AGENTS.md) (also read via `CLAUDE.md` and `.cursor/rules/`).
+
 ```bash
 npm test         # unit tests (Node 20+, no dependencies)
 npm run lint     # syntax, manifest and "no secrets/audio committed" checks

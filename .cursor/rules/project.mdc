@@ -1,0 +1,13 @@
+---
+description: Kokoro Reader project rules (source of truth is AGENTS.md)
+alwaysApply: true
+---
+
+Read and follow `AGENTS.md` in the repository root before making changes.
+It holds the working rules, commands, layout and code conventions.
+
+Most important:
+- One step at a time; test, commit (Conventional Commits), then stop and wait for "next".
+- Extension: plain JavaScript, no build step, vendor every library (MV3: no remote code).
+- Never commit secrets, .env, model weights, audio, venvs or build outputs.
+- Run `npm test && npm run lint` before committing.

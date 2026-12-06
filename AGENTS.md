@@ -17,7 +17,7 @@ project: code quality, docs and commit history matter.
 |---|---|---|
 | GPU | Local server, PyTorch + CUDA (Kokoro-FastAPI) | `server/kokoro.sh` (venv/docker modes) |
 | Lite | Local server, ONNX Runtime on CPU, int8 model | `server/lite/kokoro_lite.py` |
-| Browser | Inside Chrome (kokoro-js), WebGPU then WASM | `extension/` (planned, see CHANGELOG) |
+| Browser | Inside Chrome (kokoro-js), WebGPU then WASM | `extension/engines/`, `extension/vendor/` |
 
 Every run mode must keep working: lite, GPU venv, GPU Docker, browser.
 
@@ -43,7 +43,9 @@ extension/          MV3 Chrome extension, plain JS, NO build step
   background.js     stateless service-worker router (Chrome kills it when idle)
   offscreen.js      fetches + plays audio (Web Audio, gapless, 20 s lookahead)
   content.js        page text, floating player, sentence highlight; owns reading state
-  lib/              pure logic (textCleaner, chunker, textLocator, settings), unit-tested
+  engines/          serverEngine (our API) + browserEngine/browserWorker (kokoro-js)
+  vendor/           bundled third-party JS/WASM; checksums + licenses in vendor/README.md
+  lib/              pure logic (textCleaner, chunker, textLocator, settings, engines), unit-tested
   config/siteSelectors.js   where AI chat sites put their replies
 server/             kokoro.sh, lite/, docker-compose.*.yml, scripts/
 tests/              node:test files for extension/lib

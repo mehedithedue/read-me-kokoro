@@ -7,6 +7,11 @@ and this project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- In-browser engine: Kokoro runs inside Chrome with kokoro-js, on WebGPU if available, otherwise WebAssembly (multi-threaded). Nothing to install; the model (~325 MB) downloads once and is cached.
+- Engine setting (Auto / Local server / In browser). Auto uses the server if it answers, otherwise the in-browser engine; the player shows which one is reading (e.g. "Browser · WebGPU", "Browser · CPU (WASM) · server offline").
+- WebGPU output check (NaN, silence, clipping): on failure Kokoro switches to WASM and remembers it for this device.
+- In-browser model loads only when used, only in the offscreen document, and unloads after an idle time (default 5 min). Popup: Force CPU (WASM), unload time, "Clear browser model cache".
+- Vendored kokoro-js 1.2.1 and ONNX Runtime Web (~23 MB) with licenses and checksums in `extension/vendor/README.md`; lint verifies them.
 - `AGENTS.md` with the project's working rules, commands and conventions for AI coding agents and humans; `CLAUDE.md` and `.cursor/rules/project.mdc` point to it.
 - Lite server mode: `./server/kokoro.sh setup-lite` and `start lite`. A small CPU server (`server/lite/kokoro_lite.py`, int8 ONNX via kokoro-onnx) with the same API, ~270 MB instead of ~6 GB, no sudo, ~200–400 MB RAM, unloads when idle. The extension works with it unchanged.
 - Start reading anywhere: Alt+click any text, or right-click → "Read from here".

@@ -40,6 +40,14 @@ one or two plain sentences each.
 - **`Intl.Segmenter`** is the browser's built-in sentence splitter. It still needs help with abbreviations like "Dr." and initials.
 - **Chunking for TTS.** About one sentence per request gives the fastest first audio and natural points for highlight, skip and pause.
 
+## In-browser AI
+
+- **WebGPU vs WebAssembly.** WebGPU lets a web page run math on the graphics card; WebAssembly runs compiled code on the CPU. The in-browser engine tries WebGPU first and falls back to WebAssembly.
+- **Quantization isn't always faster.** The 8-bit model is 3× smaller but ran 3× *slower* than full precision in WebAssembly in Chrome, so the browser engine uses fp32.
+- **Cross-origin isolation** (COOP + COEP headers) unlocks `SharedArrayBuffer`, which WebAssembly needs for multiple threads: 0.6× → 1.4× real time here.
+- **Extensions can't load remote code** (Manifest V3), so the engine's JS and WASM ship inside the extension; the model weights are data, so they can be downloaded.
+- **One process for the model.** Chrome runs each tab and the extension in separate processes; keeping the model in the single offscreen document means it's loaded once, not once per tab.
+
 ## Engineering practice
 
 - **AGENTS.md** is a plain Markdown file that AI coding tools read before working on a repo. One shared file (with small pointers for Claude Code and Cursor) keeps every tool following the same rules.

@@ -114,6 +114,29 @@ sed -i 's/^KOKORO_MODE=docker/KOKORO_MODE=venv/' server/.env
 
 If **Alt+R** does nothing, another extension may own it: change it at `chrome://extensions/shortcuts`.
 
+### No server? Use the in-browser engine
+
+The extension can also run Kokoro **inside Chrome**, with nothing to install.
+In the popup, **Engine** has three choices:
+
+| Engine | What it does |
+|---|---|
+| **Auto** (default) | Uses the local server if it's running, otherwise the in-browser engine |
+| **Local server** | Always the server (GPU or Lite) |
+| **In browser** | Always Kokoro inside Chrome |
+
+- **First use** downloads the voice model once (~325 MB) from Hugging Face; Chrome caches it.
+- It runs on the **GPU with WebGPU** if Chrome has it, otherwise on the **CPU (WebAssembly)**. The player shows which, e.g. `Browser · WebGPU`.
+- The model lives only in the extension's hidden audio page (never in your tabs) and is unloaded after 5 idle minutes (change it under **In-browser engine** in the popup).
+
+**Speed measured on the dev PC** (GTX 1060, Ryzen 5 3600): WebGPU 4.9× real time; CPU 1.4× real time (just enough, needs a 4+ core CPU). While reading it uses about 1.4–1.9 GB of Chrome's memory, freed when it unloads. On weak laptops a local Lite server is faster and lighter.
+
+**Linux: turn on WebGPU** (Windows and macOS usually have it on):
+1. Open `chrome://flags`, enable **Unsafe WebGPU Support** and **Vulkan**, then click **Relaunch**.
+2. Check `chrome://gpu`: "WebGPU: Hardware accelerated".
+
+**Force a mode for testing:** popup → **In-browser engine** → tick **Force CPU (WASM)** for WebAssembly; untick it (with the flags above) for WebGPU.
+
 ---
 
 ## Project structure
@@ -159,6 +182,9 @@ After changing extension code, click ↻ on the extension in `chrome://extension
 | "Kokoro Reader was updated. Please reload this page." | Reload the tab after reloading the extension |
 | First sentence takes ~2 s after a break | Normal: the server freed GPU memory while idle and is reloading the model. Change `MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS` in `server/.env` |
 | No highlight on a site | Some sites re-render their text; reading still works. Check a colour other than ⊘ is picked in ⚙ |
+| Audio sounds garbled or silent (in-browser engine) | Kokoro checks for this and switches to the CPU by itself. Otherwise tick **Force CPU (WASM)**, update your GPU driver, or use a local server |
+| In-browser engine is slow | No WebGPU, so it runs on the CPU: enable WebGPU (see above) or start the Lite server (`./server/kokoro.sh setup-lite && ./server/kokoro.sh start lite`) |
+| Chrome uses a lot of memory | The in-browser model takes ~1.5 GB while loaded: lower **Unload model after** in the popup, or use a local server |
 | More server help | [docs/server-guide.md](docs/server-guide.md) |
 
 ## Similar projects
@@ -171,7 +197,6 @@ Other people have built Kokoro readers too. Kokoro Reader's focus is **AI chat r
 
 ## Roadmap
 
-- Run Kokoro fully in the browser with [kokoro-js](https://www.npmjs.com/package/kokoro-js) and WebGPU (no server needed)
 - Agentic mode: an LLM summarises a long answer first, then reads the summary
 - Word-level highlighting
 - Firefox support
@@ -182,7 +207,10 @@ Other people have built Kokoro readers too. Kokoro Reader's focus is **AI chat r
 
 - [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by **hexgrad**, the text-to-speech model (Apache 2.0)
 - [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) by **remsky**, the OpenAI-compatible server this project runs
-- [espeak-ng](https://github.com/espeak-ng/espeak-ng) for phonemes
+- [espeak-ng](https://github.com/espeak-ng/espeak-ng) for phonemes (GPL-3.0; bundled in the in-browser engine, see `extension/vendor/README.md`)
+- [kokoro-js](https://www.npmjs.com/package/kokoro-js) by **Xenova** and [Transformers.js](https://github.com/huggingface/transformers.js) by **Hugging Face**, the in-browser engine (Apache 2.0)
+- [ONNX Runtime](https://onnxruntime.ai/) by **Microsoft** (MIT), used by the Lite server and the in-browser engine
+- [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) by **thewh1teagle** (MIT), the Lite server's model runner
 
 ## License
 

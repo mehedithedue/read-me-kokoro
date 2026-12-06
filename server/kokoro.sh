@@ -223,6 +223,19 @@ cmd_stop() {
 
   [[ $stopped == 1 ]] || info "Nothing was running"
 
+  # The built-in web player always asks for a "download link", which makes
+  # the server keep a copy of the audio in temp_files/. Delete those so no
+  # generated audio is left on disk. (Docker's copies vanish with the
+  # container.) Safe here: the venv server is no longer running.
+  local temp_dir="$SRC_DIR/api/temp_files" n
+  if [[ -d "$temp_dir" ]]; then
+    n=$(find "$temp_dir" -maxdepth 1 -type f -name 'tmp*' | wc -l)
+    if (( n > 0 )); then
+      find "$temp_dir" -maxdepth 1 -type f -name 'tmp*' -delete
+      ok "Deleted $n leftover audio temp file(s)"
+    fi
+  fi
+
   # Verify resources are really released.
   sleep 1
   if port_in_use; then warn "Port $PORT is still in use:"; ss -ltnp "sport = :$PORT" 2>/dev/null | tail -n +2

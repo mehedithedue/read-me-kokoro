@@ -42,3 +42,7 @@ Thumbs.db
 .idea/
 *.swp
 *~
+
+# --- venv-mode server (cloned upstream source, venv, PID + logs) ---
+server/.kokoro-fastapi/
+server/.run/

@@ -10,3 +10,4 @@ and this project uses [Semantic Versioning](https://semver.org/).
 - Repository scaffold: license, README, changelog, .gitignore.
 - `server/scripts/check-gpu.sh` to verify Docker GPU access.
 - Docker Compose files for the Kokoro-FastAPI server (GPU and CPU, pinned to v0.10.0, localhost-only) and `server/.env.example`.
+- `server/kokoro.sh`: one script to start, stop, check and tail the server, in Docker or venv (no Docker) mode. `stop` frees the port and GPU memory.

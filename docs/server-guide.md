@@ -40,7 +40,9 @@ it was started in, and then checks that nothing is left:
    and every child it started), waits up to 15 s, then SIGKILL if needed.
 3. **Stray process:** if the PID file was lost, it finds a server started
    from this repo's venv (by command *and* working directory) and stops it.
-4. **Verify:** prints whether port 8880 is free and the current GPU memory.
+4. **Clean up:** deletes leftover audio in `api/temp_files/` (the built-in web
+   player asks the server to keep a copy of each clip).
+5. **Verify:** prints whether port 8880 is free and the current GPU memory.
 
 Measured on the GTX 1060: GPU memory drops from ~1.9 GB to ~1.1 GB on stop.
 The ~1.1 GB left over belongs to the desktop (Xorg, browser), not Kokoro.
@@ -103,8 +105,8 @@ install the proprietary NVIDIA driver first (Ubuntu: *Software & Updates →
 Additional Drivers*; the Pop!_OS NVIDIA ISO already includes it).
 
 Supported GPUs: GTX 900 series through RTX 40 series (Maxwell → Ada), using
-PyTorch built for CUDA 12.6. Kokoro uses about 0.8 GB of GPU memory, so a
-4 GB card is enough.
+PyTorch built for CUDA 12.6. Kokoro uses about 0.8 GB of GPU memory when idle
+and up to ~2 GB on long text, so a 4 GB card is enough.
 
 ### 2. Install the tools
 

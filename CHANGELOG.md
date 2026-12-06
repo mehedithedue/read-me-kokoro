@@ -12,3 +12,7 @@ and this project uses [Semantic Versioning](https://semver.org/).
 - Docker Compose files for the Kokoro-FastAPI server (GPU and CPU, pinned to v0.10.0, localhost-only) and `server/.env.example`.
 - `server/kokoro.sh`: one script to start, stop, check and tail the server, in Docker or venv (no Docker) mode. `stop` frees the port and GPU memory.
 - `docs/server-guide.md`: how to set up, run and stop the server.
+- `docs/architecture.md`: architecture and internals, with measured resource use and the audio format decision (raw PCM streaming).
+
+### Changed
+- `kokoro.sh stop` also deletes leftover audio temp files created by the built-in web player.

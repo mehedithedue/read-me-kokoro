@@ -1,0 +1,223 @@
+# Kokoro server guide
+
+How to set up, run and stop the local Kokoro text-to-speech server that the
+Kokoro Reader extension talks to.
+
+The server is [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI)
+(by remsky), which wraps the [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
+model (by hexgrad) in an OpenAI-compatible HTTP API.
+
+- API: `http://127.0.0.1:8880` (only reachable from this computer)
+- Web player: <http://127.0.0.1:8880/web/>
+- API docs: <http://127.0.0.1:8880/docs>
+
+---
+
+## Quick reference
+
+All commands run from the repository root (`kokoro-reader/`).
+
+| What | Command |
+|---|---|
+| Start (default mode from `server/.env`) | `./server/kokoro.sh start` |
+| Start without Docker | `./server/kokoro.sh start venv` |
+| Start with Docker | `./server/kokoro.sh start docker` |
+| Start on CPU only | `./server/kokoro.sh start venv --cpu` or `start docker --cpu` |
+| **Stop everything** | `./server/kokoro.sh stop` |
+| Is it running? | `./server/kokoro.sh status` |
+| Watch the logs | `./server/kokoro.sh logs` (Ctrl+C to quit) |
+| One-time venv install | `./server/kokoro.sh setup-venv` (`--cpu` for CPU-only machines) |
+| Check Docker can see the GPU | `./server/scripts/check-gpu.sh` |
+
+### What `stop` guarantees
+
+`stop` shuts down **every** Kokoro server this repo can start, whichever mode
+it was started in, and then checks that nothing is left:
+
+1. **Docker:** `docker compose down` *removes* the container (not just pauses
+   it), so its GPU memory is freed and it won't come back on reboot.
+2. **venv:** sends SIGTERM to the server's whole process group (the server
+   and every child it started), waits up to 15 s, then SIGKILL if needed.
+3. **Stray process:** if the PID file was lost, it finds a server started
+   from this repo's venv (by command *and* working directory) and stops it.
+4. **Verify:** prints whether port 8880 is free and the current GPU memory.
+
+Measured on the GTX 1060: GPU memory drops from ~1.9 GB to ~1.1 GB on stop.
+The ~1.1 GB left over belongs to the desktop (Xorg, browser), not Kokoro.
+
+The server does **not** start by itself at boot. Run `start` when you want
+to use it, and `stop` when you're done.
+
+---
+
+## The two run modes
+
+Both run the same Kokoro-FastAPI release (**v0.10.0**) with the same locked
+Python packages, and serve the same API on the same port. The extension
+can't tell them apart.
+
+| | venv (no Docker) | Docker |
+|---|---|---|
+| Needs | `uv`, `git`, `espeak-ng`, NVIDIA driver | Docker, NVIDIA Container Toolkit, NVIDIA driver |
+| Disk | 6.3 GB + ~6.8 GB uv download cache | 12.8 GB image |
+| Startup | ~14 s | ~25 s |
+| Isolation | Runs as your user | Sandboxed container |
+| Best for | Daily use on your own machines | Machines with Docker already set up; servers |
+
+Pick the default in `server/.env`:
+
+```bash
+cp server/.env.example server/.env   # once
+# then edit server/.env:
+KOKORO_MODE=venv     # or docker
+```
+
+`server/.env` is git-ignored. Never commit it (it may hold an API key later).
+
+### Known limits of venv mode
+
+1. **Needs espeak-ng on the host.** espeak-ng is the program that turns text
+   into pronunciation sounds (phonemes). Docker ships its own; venv uses the
+   system's. Install it with `sudo apt install -y espeak-ng`.
+2. **Upgrades are manual.** Change `KOKORO_VERSION` in `server/.env`, then
+   run `./server/kokoro.sh setup-venv` again.
+3. **Disk space is doubled by the uv cache.** After a successful install you
+   can reclaim ~6.8 GB with `uv cache clean`. The only cost is that the next
+   `setup-venv` downloads everything again.
+4. **The log is overwritten** on each start (`server/.run/kokoro-venv.log`).
+
+---
+
+## Setting up a new machine
+
+Works on Ubuntu 24.04 and Pop!_OS (which is built on Ubuntu).
+
+### 1. Check the GPU driver
+
+```bash
+nvidia-smi
+```
+
+You should see your GPU name and a driver version. If the command is missing,
+install the proprietary NVIDIA driver first (Ubuntu: *Software & Updates →
+Additional Drivers*; the Pop!_OS NVIDIA ISO already includes it).
+
+Supported GPUs: GTX 900 series through RTX 40 series (Maxwell → Ada), using
+PyTorch built for CUDA 12.6. Kokoro uses about 0.8 GB of GPU memory, so a
+4 GB card is enough.
+
+### 2. Install the tools
+
+What each command does:
+
+```bash
+# git: to clone this repository
+sudo apt install -y git
+# espeak-ng: text → phonemes, needed by Kokoro in venv mode
+sudo apt install -y espeak-ng
+# uv: fast Python package manager that builds the venv (installs to ~/.local/bin)
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+### 3. Clone and install
+
+```bash
+git clone <this-repo-url> kokoro-reader
+cd kokoro-reader
+./server/kokoro.sh setup-venv        # ~5 GB download; add --cpu if no NVIDIA GPU
+cp server/.env.example server/.env
+sed -i 's/^KOKORO_MODE=docker/KOKORO_MODE=venv/' server/.env
+```
+
+### 4. Start, test, stop
+
+```bash
+./server/kokoro.sh start
+# Open http://127.0.0.1:8880/web/ and play a sentence
+./server/kokoro.sh stop
+```
+
+### Pop!_OS laptops (hybrid graphics)
+
+Pop!_OS can switch the NVIDIA GPU off to save battery. Kokoro only uses the
+GPU when it's on:
+
+| Graphics mode | Kokoro uses the GPU? |
+|---|---|
+| Integrated | ❌ falls back to CPU (slow) |
+| Hybrid | ✅ recommended for laptops |
+| NVIDIA | ✅ uses more battery |
+
+```bash
+system76-power graphics                # show the current mode
+sudo system76-power graphics hybrid    # switch; reboot afterwards
+```
+
+On a laptop, always `stop` when you're done to let the GPU power down.
+
+### Optional: Docker mode
+
+Only needed if you want `start docker`:
+
+1. Install Docker Engine (native `docker-ce`, **not** Docker Desktop: Docker
+   Desktop on Linux runs in a VM that can't reach the GPU).
+2. Install the NVIDIA Container Toolkit, which lets containers use the GPU.
+   It's four commands, from the
+   [official guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html):
+
+   ```bash
+   curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg && curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' | sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
+   sudo apt-get update && sudo apt-get install -y nvidia-container-toolkit
+   sudo nvidia-ctk runtime configure --runtime=docker
+   sudo systemctl restart docker
+   ```
+
+3. Check it: `./server/scripts/check-gpu.sh` should end with ✅.
+4. `./server/kokoro.sh start docker`. The first start downloads the 12.8 GB image.
+
+---
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `connection reset by peer` during a download | Flaky network | Run the same command again. Finished parts are cached; `setup-venv` already retries 5 times |
+| `Port 8880 is busy` | Another program (or an old server) holds the port | `./server/kokoro.sh stop`; if still busy, `ss -ltnp 'sport = :8880'` shows who |
+| `espeak-ng is missing` | Not installed on this machine | `sudo apt install -y espeak-ng` |
+| Log says `on cpu` instead of `on cuda` | GPU off or driver missing | Check `nvidia-smi`; on Pop!_OS switch to hybrid mode |
+| `no known GPU vendor found` (Docker) | NVIDIA Container Toolkit missing | See *Optional: Docker mode* above |
+| `venv was installed for CPU` | `setup-venv --cpu` was used | `./server/kokoro.sh setup-venv` again (without `--cpu`) |
+| `differs from pinned digest` warning during setup | An optional voice-tuner file upstream changed | Harmless: that feature is off by default |
+| `unauthenticated requests to the HF Hub` warning | No Hugging Face token | Harmless for this model |
+
+---
+
+## What has been built so far
+
+| Step | Result |
+|---|---|
+| 0. Preflight | Driver 580 (CUDA 13.0), Docker 29, Compose 2.40, git, Node 21, gh were present. Only the NVIDIA Container Toolkit was missing |
+| 1. Repository | git repo on `main`, MIT license, README, changelog, `.gitignore` (secrets, model weights, audio, venv) |
+| 2. GPU for Docker | Installed NVIDIA Container Toolkit 1.20.2; `server/scripts/check-gpu.sh` checks driver → toolkit → Docker runtime → GPU in a container |
+| 3. Docker server | `server/docker-compose.gpu.yml` and `.cpu.yml`, pinned to v0.10.0, bound to `127.0.0.1:8880`, with a health check |
+| 3b. No-Docker server | `server/kokoro.sh`: venv install via `uv` from upstream's lockfile, start/stop/status/logs for both modes |
+
+### Design decisions
+
+- **Pinned v0.10.0, not `:latest`.** Upgrades happen on purpose, not by accident.
+- **CUDA 12.6 build of PyTorch 2.8.** Newer CUDA 12.8+ builds dropped the
+  Pascal (GTX 10xx) GPUs; 12.6 still supports GTX 900 → RTX 40.
+- **Localhost only.** The server has no password by default and accepts
+  requests from any website (CORS `*`), so it must not be reachable from the
+  network. Remote access comes later, behind HTTPS and an API key.
+- **The same locked packages in both modes.** `uv sync --frozen` uses
+  upstream's `uv.lock`, the same versions the Docker image is built from.
+- **Process groups for a clean stop.** The venv server starts under `setsid`,
+  so one signal stops the server and all its children.
+
+### Measured on the dev machine (GTX 1060 6 GB, Ryzen 5 3600)
+
+- Startup to healthy: ~14 s (venv), ~25 s (Docker)
+- Model warmup on GPU: ~3.4 s
+- Short sentence (45 characters) → MP3: **0.30 s**
+- GPU memory while running: ~0.8 GB for Kokoro

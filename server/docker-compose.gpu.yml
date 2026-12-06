@@ -29,7 +29,8 @@ services:
       # Process-level settings must be set here; they are ignored in .env.
       - API_LOG_LEVEL=${API_LOG_LEVEL:-INFO}
     healthcheck:
-      # The image has Python but not curl, so probe /health with it.
+      # Probe /health with the image's own Python, so the check does not
+      # depend on which extra tools (curl, wget) the image happens to ship.
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8880/health', timeout=3)"]
       interval: 30s
       timeout: 5s

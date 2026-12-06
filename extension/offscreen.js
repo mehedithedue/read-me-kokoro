@@ -24,9 +24,11 @@ chrome.runtime.onMessage.addListener((msg) => {
   }
 });
 
-function emit(tabId, event, extra = {}) {
+// idle = true when the player has nothing left to do, so background.js may
+// close this document to free memory.
+function emit(tabId, event, extra = {}, idle = false) {
   chrome.runtime
-    .sendMessage({ target: 'bg-event', tabId, payload: { event, ...extra } })
+    .sendMessage({ target: 'bg-event', tabId, idle, payload: { event, ...extra } })
     .catch(() => {});
 }
 
@@ -65,8 +67,8 @@ async function play({ tabId, chunks, start = 0, voice, speed, serverUrl }) {
     s.allFetched = true;
   } catch (err) {
     if (!isCurrent(s) || err.name === 'AbortError') return;
-    emit(tabId, 'error', { message: describeError(err, serverUrl) });
     finish(s);
+    emit(tabId, 'error', { message: describeError(err, serverUrl) }, true);
   }
 }
 
@@ -135,8 +137,8 @@ function tick(s) {
     emit(s.tabId, 'progress', { index: current });
   }
   if (s.allFetched && s.marks.length && now >= s.nextTime) {
-    emit(s.tabId, 'ended');
     finish(s);
+    emit(s.tabId, 'ended', {}, true);
   }
 }
 
@@ -156,7 +158,7 @@ function stop() {
   if (!session) return;
   const { tabId } = session;
   finish(session);
-  emit(tabId, 'stopped');
+  emit(tabId, 'stopped', {}, true);
 }
 
 // Release everything: network requests, timers, and the audio device.

@@ -1,45 +1,58 @@
-// content.js — runs in every page: gets the text and shows the floating player.
+// content.js — runs in every page: gets the text, shows the floating player,
+// and highlights the sentence being read.
 //
-// This script owns the reading state (the chunks and the current index),
-// because the page lives longer than the service worker, and longer than
-// the offscreen player, which Chrome closes after 30 s of silence.
+// This script owns the reading state (chunks + current index), because the
+// page lives longer than the service worker and the offscreen player.
 
 (() => {
   if (window.__kokoroReaderLoaded) return; // guard against double injection
   window.__kokoroReaderLoaded = true;
 
-  const { cleanText, chunkText, CODE_BLOCK_SPOKEN } = globalThis.KokoroText;
+  const { cleanText, chunkText, tokenize, locateChunks, WORD, CODE_BLOCK_SPOKEN } = globalThis.KokoroText;
+  const { DEFAULTS, HIGHLIGHT_COLORS, SPEEDS, fillVoiceSelect } = globalThis.KokoroSettings;
+  const { findLastAiReply } = globalThis.KokoroSites;
 
-  const DEFAULTS = {
-    serverUrl: 'http://127.0.0.1:8880',
-    voice: 'af_heart',
-    speed: 1,
-    showButton: true,
+  // idle → loading → playing ⇄ paused → idle   (or error)
+  const state = {
+    status: 'idle',
+    chunks: [],
+    index: 0,
+    source: '',      // 'selection' | 'AI reply' | 'page' | 'text field'
+    words: null,     // { pos: [{node,start,end}] } — page words, for highlighting
+    locs: [],        // per chunk: { start, end } word indexes, or null
+    root: null,
+    clip: null,
   };
-  const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
+  let settings = { ...DEFAULTS };
 
-  // idle → loading → playing ⇄ paused → idle
-  const state = { chunks: [], index: 0, status: 'idle' };
+  const getSettings = async () => (settings = await chrome.storage.sync.get(DEFAULTS));
+  const saveSetting = (patch) => chrome.storage.sync.set(patch);
 
-  // ------------------------------------------------------------------ text
+  // ------------------------------------------------------------ find text
 
-  function getText() {
-    // 1. Text selected inside a textarea / input
+  function getSource() {
+    // 1. Selected text inside a textarea / input (can't be highlighted)
     const el = document.activeElement;
     if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') &&
         typeof el.selectionStart === 'number' && el.selectionEnd > el.selectionStart) {
-      return el.value.slice(el.selectionStart, el.selectionEnd);
+      return { kind: 'text field', text: el.value.slice(el.selectionStart, el.selectionEnd) };
     }
     // 2. Normal page selection
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed && sel.toString().trim()) {
-      return skipCode(sel.toString(), [...document.querySelectorAll('pre')]
-        .filter((pre) => sel.containsNode(pre, true)));
+      const clip = sel.getRangeAt(0).cloneRange();
+      const pres = [...document.querySelectorAll('pre')].filter((p) => sel.containsNode(p, true));
+      return { kind: 'selection', text: skipCode(sel.toString(), pres), root: clip.commonAncestorContainer, clip };
     }
-    // 3. Nothing selected: the main content of the page
+    // 3. On AI chat sites: the newest assistant reply
+    const reply = findLastAiReply(document, location.hostname);
+    if (reply) {
+      return { kind: 'AI reply', text: skipCode(reply.innerText, [...reply.querySelectorAll('pre')]), root: reply };
+    }
+    // 4. Otherwise the main content of the page
     const root = document.querySelector('article') ||
       document.querySelector('main, [role="main"]') || document.body;
-    return skipCode(root.innerText, [...root.querySelectorAll('pre')]);
+    return { kind: 'page', text: skipCode(root.innerText, [...root.querySelectorAll('pre')]), root };
   }
 
   // Rendered pages have no ``` fences, so replace each <pre> block's text.
@@ -52,15 +65,95 @@
     return text;
   }
 
+  // ----------------------------------------------------- word index (DOM)
+  // Every visible word under `root` with the text node and offsets it came
+  // from, so a chunk's word span can become a DOM Range to highlight.
+
+  function buildWordIndex(root, clip) {
+    const element = root.nodeType === Node.ELEMENT_NODE ? root : root.parentElement;
+    if (!element) return null;
+    const visible = new Map();
+    const isVisible = (el) => {
+      if (!visible.has(el)) visible.set(el, el.checkVisibility ? el.checkVisibility() : true);
+      return visible.get(el);
+    };
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const parent = node.parentElement;
+        if (!parent || parent.closest('script, style, noscript, textarea, #kokoro-reader-host')) return NodeFilter.FILTER_REJECT;
+        if (clip && !clip.intersectsNode(node)) return NodeFilter.FILTER_REJECT;
+        return isVisible(parent) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      },
+    });
+    const words = [];
+    const pos = [];
+    for (let node; (node = walker.nextNode());) {
+      const from = clip && node === clip.startContainer ? clip.startOffset : 0;
+      const to = clip && node === clip.endContainer ? clip.endOffset : node.data.length;
+      const re = new RegExp(WORD.source, 'gu');
+      re.lastIndex = from;
+      for (let m; (m = re.exec(node.data)) && m.index < to;) {
+        words.push(m[0].toLowerCase().replace(/’/g, "'"));
+        pos.push({ node, start: m.index, end: m.index + m[0].length });
+      }
+    }
+    return { words, pos };
+  }
+
+  // ------------------------------------------------------------ highlight
+  // CSS Custom Highlight API: paints a Range without changing the page's
+  // DOM at all, so it can't break the site's layout or scripts, and costs
+  // almost nothing. Colours are defined in content.css.
+
+  const HIGHLIGHT_NAMES = HIGHLIGHT_COLORS.filter((c) => c.value).map((c) => `kokoro-${c.id}`);
+
+  function clearHighlight() {
+    if (!globalThis.CSS?.highlights) return;
+    for (const name of HIGHLIGHT_NAMES) CSS.highlights.delete(name);
+  }
+
+  function highlightChunk(i) {
+    clearHighlight();
+    if (!globalThis.CSS?.highlights || settings.highlight === 'off') return;
+    const loc = state.locs[i];
+    const pos = state.words?.pos;
+    if (!loc || !pos) return;
+    const a = pos[loc.start];
+    const b = pos[loc.end];
+    if (!a?.node.isConnected || !b?.node.isConnected) return; // page re-rendered
+
+    const range = new Range();
+    range.setStart(a.node, a.start);
+    // Include punctuation right after the last word (". , ! ?").
+    const tail = b.node.data.slice(b.end).match(/^[.,!?;:…"')\]]*/)[0].length;
+    range.setEnd(b.node, b.end + tail);
+    CSS.highlights.set(`kokoro-${settings.highlight}`, new Highlight(range));
+
+    if (settings.followAlong) {
+      const rect = range.getBoundingClientRect();
+      const offscreen = rect.top < 40 || rect.bottom > window.innerHeight - 140;
+      if (offscreen && rect.height) {
+        // scrollIntoView also works inside scrolling panels (e.g. chat apps).
+        a.node.parentElement.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }
+  }
+
   // ------------------------------------------------------------- commands
 
   async function startReading() {
-    const chunks = chunkText(cleanText(getText()));
+    const source = getSource();
+    const chunks = chunkText(cleanText(source.text || ''));
     if (!chunks.length) {
-      showMessage('Nothing to read. Select some text first.');
+      showMessage('Nothing to read here. Select some text first.');
       return;
     }
     state.chunks = chunks;
+    state.source = source.kind;
+    state.root = source.root || null;
+    state.clip = source.clip || null;
+    state.words = state.root ? buildWordIndex(state.root, state.clip) : null;
+    state.locs = state.words ? locateChunks(state.words.words, chunks) : [];
     playFrom(0);
   }
 
@@ -72,14 +165,8 @@
   }
 
   async function playPayload() {
-    const s = await chrome.storage.sync.get(DEFAULTS);
-    return {
-      chunks: state.chunks,
-      start: state.index,
-      voice: s.voice,
-      speed: Number(s.speed),
-      serverUrl: s.serverUrl,
-    };
+    const s = await getSettings();
+    return { chunks: state.chunks, start: state.index, voice: s.voice, speed: Number(s.speed), serverUrl: s.serverUrl };
   }
 
   async function togglePause() {
@@ -99,23 +186,22 @@
 
   function send(cmd, payload) {
     try {
-      chrome.runtime.sendMessage({ target: 'bg', cmd, payload }).catch(() => {});
+      return chrome.runtime.sendMessage({ target: 'bg', cmd, payload }).catch(() => null);
     } catch {
-      // Happens after the extension is reloaded/updated: this old script
-      // is cut off from it until the page is reloaded.
+      // After the extension is reloaded/updated, this old copy of the script
+      // is cut off until the page is reloaded.
       showMessage('Kokoro Reader was updated. Please reload this page.');
       setStatus('error');
+      return Promise.resolve(null);
     }
   }
 
-  // Events from the offscreen player (via background.js) and from the
-  // context menu / keyboard shortcut.
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg?.target !== 'content') return;
     switch (msg.event) {
       case 'read':     startReading(); break;
-      case 'hotkey':   state.status === 'idle' || state.status === 'error'
-                         ? startReading() : togglePause(); break;
+      case 'stop':     stopReading(); break;
+      case 'hotkey':   ['idle', 'error'].includes(state.status) ? startReading() : togglePause(); break;
       case 'loading':  setStatus('loading'); break;
       case 'progress':
       case 'playing':
@@ -130,7 +216,7 @@
   });
 
   // -------------------------------------------------------------------- UI
-  // A Shadow DOM keeps the page's CSS out of our player and ours out of the page.
+  // Shadow DOM keeps the page's CSS out of the player and ours out of the page.
 
   let ui = null;
 
@@ -139,51 +225,83 @@
     host.id = 'kokoro-reader-host';
     host.style.all = 'initial';
     const shadow = host.attachShadow({ mode: 'open' });
+    const swatches = HIGHLIGHT_COLORS.map((c) =>
+      `<button class="swatch${c.value ? '' : ' none'}" data-color="${c.id}" title="${c.label}"
+        style="${c.value ? `background:${c.value}` : ''}">${c.value ? '' : '⊘'}</button>`).join('');
+
     shadow.innerHTML = `
       <style>
         :host { all: initial; }
         .wrap { position: fixed; right: 20px; bottom: 20px; z-index: 2147483647;
                 display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
-                font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f1f2e; }
+                font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+                --bg: #fff; --fg: #1f1f2e; --muted: #5b5b70; --soft: #f1effc; --soft-hover: #e4dffb;
+                --accent: #6d28d9; --border: #ececf3; color: var(--fg); }
+        .wrap.left { right: auto; left: 20px; align-items: flex-start; }
+        @media (prefers-color-scheme: dark) {
+          .wrap { --bg: #1e1e2a; --fg: #ececf4; --muted: #a8a8bd; --soft: #2d2a40;
+                  --soft-hover: #3a3654; --accent: #a78bfa; --border: #34344a; }
+        }
         .launcher { width: 48px; height: 48px; border-radius: 50%; border: none; cursor: pointer;
                     background: linear-gradient(135deg, #7c3aed, #4f46e5); color: #fff;
                     box-shadow: 0 4px 14px rgba(79, 70, 229, .45); display: grid; place-items: center; }
         .launcher[hidden] { display: none; }
         .launcher:hover { transform: scale(1.06); }
         .launcher svg { width: 24px; height: 24px; }
-        .panel { width: 300px; background: #fff; border-radius: 14px; padding: 12px 14px;
-                 box-shadow: 0 8px 30px rgba(0, 0, 0, .18); border: 1px solid #ececf3; }
-        .panel[hidden] { display: none; }
-        .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-        .status { font-size: 12px; font-weight: 600; color: #6d28d9; }
-        .status.error { color: #c62828; }
-        .sentence { font-size: 13px; color: #44445a; max-height: 60px; overflow: hidden;
+        .panel { width: 310px; background: var(--bg); border-radius: 14px; padding: 12px 14px;
+                 box-shadow: 0 8px 30px rgba(0, 0, 0, .22); border: 1px solid var(--border); }
+        .panel[hidden], .settings[hidden] { display: none; }
+        .top { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+        .status { font-size: 12px; font-weight: 600; color: var(--accent); }
+        .status.error { color: #e5484d; }
+        .count { font-size: 11px; color: var(--muted); margin-right: auto; }
+        .icon { border: none; background: none; cursor: pointer; color: var(--muted);
+                font-size: 15px; padding: 2px 4px; border-radius: 6px; }
+        .icon:hover, .icon.on { background: var(--soft); color: var(--fg); }
+        .sentence { font-size: 13px; color: var(--muted); max-height: 60px; overflow: hidden;
                     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
         .controls { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
         button.ctl { width: 34px; height: 34px; border-radius: 50%; border: none; cursor: pointer;
-                     background: #f1effc; color: #4c1d95; font-size: 14px; }
-        button.ctl:hover { background: #e4dffb; }
-        button.ctl.main { width: 40px; height: 40px; background: #6d28d9; color: #fff; font-size: 16px; }
+                     background: var(--soft); color: var(--accent); font-size: 14px; }
+        button.ctl:hover { background: var(--soft-hover); }
+        button.ctl.main { width: 40px; height: 40px; background: var(--accent); color: #fff; font-size: 16px; }
         button.ctl:disabled { opacity: .4; cursor: default; }
-        select { margin-left: auto; border: 1px solid #dcd8ef; border-radius: 8px; padding: 4px 6px;
-                 background: #fff; color: #1f1f2e; font: inherit; font-size: 13px; }
-        .close { border: none; background: none; cursor: pointer; color: #888; font-size: 16px; padding: 0 2px; }
+        select { border: 1px solid var(--border); border-radius: 8px; padding: 4px 6px;
+                 background: var(--bg); color: var(--fg); font: inherit; font-size: 13px; }
+        .controls select { margin-left: auto; }
+        .settings { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
+                    display: grid; gap: 8px; font-size: 12px; color: var(--muted); }
+        .settings .row { display: flex; align-items: center; gap: 6px; }
+        .settings .row > span { width: 64px; }
+        .settings select { flex: 1; min-width: 0; }
+        .swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent;
+                  cursor: pointer; padding: 0; font-size: 12px; line-height: 1; color: var(--muted); }
+        .swatch.none { background: var(--soft); }
+        .swatch.on { border-color: var(--fg); }
+        label.row { cursor: pointer; }
       </style>
       <div class="wrap">
         <div class="panel" hidden>
           <div class="top">
             <span class="status"></span>
-            <button class="close" title="Stop and close">✕</button>
+            <span class="count"></span>
+            <button class="icon gear" title="Options">⚙</button>
+            <button class="icon close" title="Stop and close">✕</button>
           </div>
           <div class="sentence"></div>
           <div class="controls">
             <button class="ctl" data-act="prev" title="Previous sentence">⏮</button>
             <button class="ctl main" data-act="toggle" title="Pause / resume (Alt+R)">⏸</button>
             <button class="ctl" data-act="next" title="Next sentence">⏭</button>
-            <button class="ctl" data-act="stop" title="Stop">⏹</button>
+            <button class="ctl" data-act="stop" title="Stop (Alt+Shift+R)">⏹</button>
             <select class="speed" title="Speed">
               ${SPEEDS.map((v) => `<option value="${v}">${v}×</option>`).join('')}
             </select>
+          </div>
+          <div class="settings" hidden>
+            <div class="row"><span>Highlight</span>${swatches}</div>
+            <label class="row"><span>Follow</span><input type="checkbox" class="follow"> scroll to the sentence</label>
+            <div class="row"><span>Voice</span><select class="voice"></select></div>
           </div>
         </div>
         <button class="launcher" title="Read with Kokoro (Alt+R)">
@@ -197,71 +315,76 @@
 
     const $ = (sel) => shadow.querySelector(sel);
     ui = {
-      host,
-      panel: $('.panel'),
-      status: $('.status'),
-      sentence: $('.sentence'),
-      toggle: $('[data-act="toggle"]'),
-      prev: $('[data-act="prev"]'),
-      next: $('[data-act="next"]'),
-      speed: $('.speed'),
-      launcher: $('.launcher'),
+      host, shadow,
+      wrap: $('.wrap'), panel: $('.panel'), status: $('.status'), count: $('.count'),
+      sentence: $('.sentence'), toggle: $('[data-act="toggle"]'),
+      prev: $('[data-act="prev"]'), next: $('[data-act="next"]'),
+      speed: $('.speed'), launcher: $('.launcher'), gear: $('.gear'),
+      settings: $('.settings'), follow: $('.follow'), voice: $('.voice'),
     };
 
-    ui.launcher.addEventListener('click', () => {
-      if (state.status === 'idle' || state.status === 'error') startReading();
-      else togglePause();
-    });
+    ui.launcher.addEventListener('click', () =>
+      (['idle', 'error'].includes(state.status) ? startReading() : togglePause()));
     $('.close').addEventListener('click', () => { stopReading(); ui.panel.hidden = true; });
     $('[data-act="stop"]').addEventListener('click', stopReading);
     ui.toggle.addEventListener('click', togglePause);
     ui.prev.addEventListener('click', () => playFrom(state.index - 1));
     ui.next.addEventListener('click', () => playFrom(state.index + 1));
     ui.speed.addEventListener('change', async () => {
-      await chrome.storage.sync.set({ speed: Number(ui.speed.value) });
-      // Re-request the current sentence at the new speed.
-      if (state.status === 'playing' || state.status === 'loading') playFrom(state.index);
+      await saveSetting({ speed: Number(ui.speed.value) });
+      if (['playing', 'loading'].includes(state.status)) playFrom(state.index); // re-read at new speed
+    });
+    ui.gear.addEventListener('click', () => {
+      ui.settings.hidden = !ui.settings.hidden;
+      ui.gear.classList.toggle('on', !ui.settings.hidden);
+      if (!ui.settings.hidden) loadVoices();
+    });
+    shadow.querySelectorAll('.swatch').forEach((b) =>
+      b.addEventListener('click', () => saveSetting({ highlight: b.dataset.color })));
+    ui.follow.addEventListener('change', () => saveSetting({ followAlong: ui.follow.checked }));
+    ui.voice.addEventListener('change', async () => {
+      await saveSetting({ voice: ui.voice.value });
+      if (['playing', 'loading'].includes(state.status)) playFrom(state.index);
     });
 
     // Clicking the player must not clear the page selection (so "read
-    // selection" still works), but the speed dropdown needs its mousedown.
+    // selection" still works), but dropdowns and checkboxes need mousedown.
     host.addEventListener('mousedown', (e) => {
-      if (e.composedPath()[0]?.tagName !== 'SELECT') e.preventDefault();
+      const tag = e.composedPath()[0]?.tagName;
+      if (tag !== 'SELECT' && tag !== 'INPUT' && tag !== 'OPTION') e.preventDefault();
     });
 
     document.documentElement.appendChild(host);
+    applySettingsToUi();
   }
 
-  function ensureUi() {
-    if (!ui) buildUi();
-    return ui;
+  const ensureUi = () => ui || (buildUi(), ui);
+
+  async function loadVoices() {
+    const voices = await send('voices');
+    if (Array.isArray(voices) && voices.length) fillVoiceSelect(ui.voice, voices, settings.voice);
+    else ui.voice.replaceChildren(new Option(`${settings.voice} (server offline)`, settings.voice));
   }
 
-  const LABELS = {
-    idle: 'Ready',
-    loading: 'Loading…',
-    playing: 'Reading',
-    paused: 'Paused',
-    error: 'Problem',
-  };
+  const LABELS = { idle: 'Ready', loading: 'Loading…', playing: 'Reading', paused: 'Paused', error: 'Problem' };
 
-  async function setStatus(status) {
+  function setStatus(status) {
     state.status = status;
     const u = ensureUi();
-    const active = status !== 'idle';
-    if (active) u.panel.hidden = false;
+    const active = status !== 'idle' && status !== 'error';
+    if (status !== 'idle') u.panel.hidden = false;
     u.status.textContent = LABELS[status];
     u.status.classList.toggle('error', status === 'error');
+    u.count.textContent = active && state.chunks.length
+      ? `${state.source} · ${state.index + 1}/${state.chunks.length}` : '';
     u.toggle.textContent = status === 'paused' ? '▶' : '⏸';
     u.prev.disabled = !active || state.index <= 0;
     u.next.disabled = !active || state.index >= state.chunks.length - 1;
-    if (status !== 'error' && state.chunks.length) {
-      u.sentence.textContent = state.chunks[state.index] || '';
-    }
-    u.launcher.title = active && status !== 'error' ? 'Pause / resume (Alt+R)' : 'Read with Kokoro (Alt+R)';
-    const { speed } = await chrome.storage.sync.get(DEFAULTS);
-    u.speed.value = String(speed);
-    if (status === 'idle') applyButtonSetting();
+    if (active && state.chunks.length) u.sentence.textContent = state.chunks[state.index] || '';
+
+    if (status === 'playing') highlightChunk(state.index);
+    else if (status !== 'paused' && status !== 'loading') clearHighlight();
+    applySettingsToUi();
   }
 
   function showMessage(text) {
@@ -270,17 +393,29 @@
     u.sentence.textContent = text;
   }
 
-  // The floating button can be turned off in the popup; the player still
-  // appears when reading starts from the menu or Alt+R.
-  async function applyButtonSetting() {
-    const { showButton } = await chrome.storage.sync.get(DEFAULTS);
-    if (showButton) ensureUi().launcher.hidden = false;
-    else if (ui) ui.launcher.hidden = state.status === 'idle';
+  // Reflect saved settings in the player (also called when they change).
+  function applySettingsToUi() {
+    if (!ui) return;
+    ui.speed.value = String(settings.speed);
+    ui.follow.checked = settings.followAlong;
+    ui.wrap.classList.toggle('left', settings.position === 'left');
+    ui.shadow.querySelectorAll('.swatch').forEach((b) =>
+      b.classList.toggle('on', b.dataset.color === settings.highlight));
+    // The 🔊 button can be turned off in the popup; while reading it stays
+    // (it doubles as pause/resume).
+    ui.launcher.hidden = !settings.showButton && ['idle', 'error'].includes(state.status);
   }
 
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'sync' && 'showButton' in changes) applyButtonSetting();
+  chrome.storage.onChanged.addListener(async (changes, area) => {
+    if (area !== 'sync') return;
+    await getSettings();
+    if (!ui && settings.showButton) ensureUi();
+    applySettingsToUi();
+    if ('highlight' in changes && state.status === 'playing') highlightChunk(state.index);
+    if ('highlight' in changes && settings.highlight === 'off') clearHighlight();
   });
 
-  applyButtonSetting();
+  // Start: build the button only if it's wanted, otherwise stay invisible
+  // until the user reads via Alt+R or the menu (saves work on every page).
+  getSettings().then(() => { if (settings.showButton) ensureUi(); });
 })();

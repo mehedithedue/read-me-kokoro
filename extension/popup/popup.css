@@ -1,19 +1,37 @@
+:root {
+  --bg: #fff; --fg: #1f1f2e; --muted: #666; --soft: #f1effc; --border: #dcd8ef; --accent: #6d28d9;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1e1e2a; --fg: #ececf4; --muted: #a8a8bd; --soft: #2d2a40; --border: #3a3654; --accent: #a78bfa; }
+}
+* { box-sizing: border-box; }
 body {
-  width: 290px;
+  width: 300px;
   margin: 0;
   padding: 14px 16px 12px;
   font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: #1f1f2e;
+  color: var(--fg);
+  background: var(--bg);
 }
 header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 h1 { font-size: 15px; margin: 0; flex: 1; }
-.pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #eee; color: #666; }
+.pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--muted); }
 .pill.online { background: #e3f6e8; color: #1b7a36; }
 .pill.offline { background: #fde8e8; color: #b42318; }
-label { display: block; font-weight: 600; margin: 10px 0; }
+.actions { display: flex; gap: 8px; margin-bottom: 4px; }
+.actions button { flex: 1; padding: 7px; border-radius: 8px; border: 1px solid var(--border);
+                  background: var(--soft); color: var(--fg); font: inherit; font-weight: 600; cursor: pointer; }
+.actions button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+label, .field { display: block; font-weight: 600; margin: 10px 0; }
 label select { display: block; width: 100%; margin-top: 4px; padding: 6px; font: inherit; font-weight: 400;
-               border: 1px solid #dcd8ef; border-radius: 8px; background: #fff; }
+               border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--fg); }
 label.row { display: flex; gap: 8px; align-items: center; font-weight: 400; }
-#offline-help { background: #fff6e5; border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; }
-code, kbd { font: 12px ui-monospace, monospace; background: #f1effc; border-radius: 4px; padding: 1px 4px; }
-.hint { color: #666; font-size: 12px; margin: 12px 0 0; }
+label.row.inline select { width: auto; margin: 0 0 0 auto; }
+.swatches { display: flex; gap: 8px; margin-top: 6px; }
+.swatch { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; cursor: pointer;
+          padding: 0; color: var(--muted); background: var(--soft); }
+.swatch.on { border-color: var(--fg); }
+#offline-help { background: #fff6e5; color: #5c3b00; border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; }
+code, kbd { font: 12px ui-monospace, monospace; background: var(--soft); border-radius: 4px; padding: 1px 4px; }
+.hint { color: var(--muted); font-size: 12px; margin: 12px 0 0; }

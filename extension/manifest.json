@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kokoro Reader",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Read any web page aloud with a local Kokoro TTS server. Free, private, nothing sent to the cloud.",
   "minimum_chrome_version": "116",
   "icons": {
@@ -21,22 +21,46 @@
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["contextMenus", "offscreen", "storage"],
+  "permissions": [
+    "contextMenus",
+    "offscreen",
+    "storage"
+  ],
   "host_permissions": [
     "http://127.0.0.1:8880/*",
     "http://localhost:8880/*"
   ],
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["lib/textCleaner.js", "lib/chunker.js", "content.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "lib/settings.js",
+        "lib/textCleaner.js",
+        "lib/chunker.js",
+        "lib/textLocator.js",
+        "config/siteSelectors.js",
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
       "run_at": "document_idle"
     }
   ],
   "commands": {
     "read-aloud": {
-      "suggested_key": { "default": "Alt+R" },
-      "description": "Read the selection (or page); press again to pause / resume"
+      "suggested_key": {
+        "default": "Alt+R"
+      },
+      "description": "Read the selection, AI reply or page; press again to pause / resume"
+    },
+    "stop-reading": {
+      "suggested_key": {
+        "default": "Alt+Shift+R"
+      },
+      "description": "Stop reading"
     }
   }
 }

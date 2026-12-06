@@ -1,16 +1,18 @@
 // chunker.js — split clean text into sentence-sized chunks for streaming TTS.
 //
-// Why chunks: each chunk is one server request. Small chunks mean the first
-// audio starts fast, and give us natural points for prev/next and progress.
-// Target 150–300 characters; a chunk never breaks inside a word.
+// Why chunks: each chunk is one server request. About one sentence per
+// chunk means the first audio starts fast, and the page highlight and
+// prev/next move sentence by sentence. Very short sentences ("Hello!") are
+// merged with the next one; very long ones are split at commas, then
+// spaces (max 250 characters). A chunk never breaks inside a word.
 //
 // Plain script for the same reason as textCleaner.js.
 
 (function (root) {
   'use strict';
 
-  const MIN_CHARS = 150;
-  const MAX_CHARS = 300;
+  const MIN_CHARS = 40;
+  const MAX_CHARS = 250;
 
   // Intl.Segmenter splits after these, but they don't end a sentence.
   const ABBREVIATION = /(?:^|[\s(])(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|Mt|vs|etc|Inc|Ltd|Co|No|Fig|approx|e\.g|i\.e|a\.m|p\.m|U\.S)\.$/i;

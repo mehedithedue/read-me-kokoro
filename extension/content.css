@@ -1,0 +1,10 @@
+/* Highlight colours for the sentence being read (CSS Custom Highlight API).
+   One named highlight per colour, because ::highlight() can't read
+   variables per Range. Keep in sync with HIGHLIGHT_COLORS in lib/settings.js.
+   Dark text keeps the sentence readable on dark-themed sites too. */
+::highlight(kokoro-yellow) { background-color: #fde047; color: #111; }
+::highlight(kokoro-green)  { background-color: #86efac; color: #111; }
+::highlight(kokoro-blue)   { background-color: #93c5fd; color: #111; }
+::highlight(kokoro-pink)   { background-color: #f9a8d4; color: #111; }
+::highlight(kokoro-purple) { background-color: #c4b5fd; color: #111; }
+::highlight(kokoro-orange) { background-color: #fdba74; color: #111; }

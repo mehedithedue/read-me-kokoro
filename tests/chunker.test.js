@@ -15,26 +15,26 @@ test('adds a full stop to headings so they get a pause', () => {
   assert.deepEqual(splitSentences('Introduction\nThis is text.'), ['Introduction.', 'This is text.']);
 });
 
-test('merges short sentences up to the target size', () => {
-  const chunks = chunkText('One. Two. Three.');
-  assert.deepEqual(chunks, ['One. Two. Three.']);
+test('merges very short sentences with the next one', () => {
+  assert.deepEqual(chunkText('One. Two. Three.'), ['One. Two. Three.']);
+  assert.deepEqual(chunkText('Hello! This sentence is long enough to stand on its own. And so is this one, clearly.'),
+    ['Hello! This sentence is long enough to stand on its own.', 'And so is this one, clearly.']);
 });
 
 test('keeps every chunk within max and never breaks a word', () => {
   const words = Array.from({ length: 400 }, (_, i) => `word${i}`);
   const text = `${words.join(' ')}.`; // one huge sentence
-  const chunks = chunkText(text, { min: 150, max: 300 });
+  const chunks = chunkText(text);
   assert.ok(chunks.length > 1);
-  for (const c of chunks) assert.ok(c.length <= 300, `too long: ${c.length}`);
+  for (const c of chunks) assert.ok(c.length <= 250, `too long: ${c.length}`);
   assert.equal(chunks.join(' '), text); // nothing lost, no word split
 });
 
-test('splits long text into 150–300 character chunks', () => {
+test('gives one chunk per normal sentence', () => {
   const sentence = 'This sentence is about sixty characters long, more or less. ';
-  const chunks = chunkText(sentence.repeat(20));
-  for (const c of chunks.slice(0, -1)) {
-    assert.ok(c.length >= 150 && c.length <= 300, `bad size ${c.length}`);
-  }
+  const chunks = chunkText(sentence.repeat(5));
+  assert.equal(chunks.length, 5);
+  assert.ok(chunks.every((c) => c === sentence.trim()));
 });
 
 test('returns no chunks for empty text', () => {

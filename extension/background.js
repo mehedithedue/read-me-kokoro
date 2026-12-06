@@ -6,9 +6,13 @@
 //
 //   content.js ──{target:'bg', cmd}──▶ background ──{target:'offscreen'}──▶ offscreen.js
 //   content.js ◀──{target:'content'}── background ◀──{target:'bg-event'}──  offscreen.js
+//   popup.js   ──{target:'bg', cmd:'tab-read' | 'tab-stop'}──▶ background ──▶ active tab
+
+importScripts('lib/settings.js'); // KokoroSettings.DEFAULTS
 
 const OFFSCREEN_PATH = 'offscreen.html';
 const MENU_ID = 'kokoro-read';
+const CLOSE_AFTER_IDLE_MS = 3000; // free the audio page soon after reading ends
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
@@ -19,35 +23,48 @@ chrome.runtime.onInstalled.addListener(() => {
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === MENU_ID && tab?.id !== undefined) {
-    toTab(tab.id, { event: 'read' });
-  }
+  if (info.menuItemId === MENU_ID && tab?.id !== undefined) toTab(tab.id, { event: 'read' });
 });
 
 chrome.commands.onCommand.addListener((command, tab) => {
-  if (command === 'read-aloud' && tab?.id !== undefined) {
-    toTab(tab.id, { event: 'hotkey' });
-  }
+  if (tab?.id === undefined) return;
+  if (command === 'read-aloud') toTab(tab.id, { event: 'hotkey' });
+  if (command === 'stop-reading') toTab(tab.id, { event: 'stop' });
 });
 
-chrome.runtime.onMessage.addListener((msg, sender) => {
-  if (msg?.target === 'bg' && sender.tab?.id !== undefined) {
-    handleFromPage(msg, sender.tab.id);
-  } else if (msg?.target === 'bg-event') {
-    toTab(msg.tabId, msg.payload);
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.target === 'bg-event') {
+    onPlayerEvent(msg);
+    return;
   }
-  // No sendResponse: all replies travel as separate events.
+  if (msg?.target !== 'bg') return;
+
+  switch (msg.cmd) {
+    case 'voices':
+      // Content scripts run under the page's network rules, so the
+      // extension (which has host permission) fetches the list for them.
+      fetchVoices().then(sendResponse);
+      return true; // keep the channel open for the async reply
+    case 'tab-read':
+    case 'tab-stop':
+      activeTabId().then((id) => id !== undefined && toTab(id, { event: msg.cmd === 'tab-read' ? 'read' : 'stop' }));
+      return;
+    default:
+      if (sender.tab?.id !== undefined) handleFromPage(msg, sender.tab.id);
+  }
 });
 
 async function handleFromPage(msg, tabId) {
   switch (msg.cmd) {
     case 'play':
+      cancelClose();
       await ensureOffscreen();
       await toOffscreen({ cmd: 'play', tabId, ...msg.payload });
       break;
     case 'resume':
-      // The offscreen document closes itself after 30 s of silence (e.g. a
-      // long pause). If it's gone, start again from where the page says.
+      cancelClose();
+      // The offscreen document may be gone (closed after ending, or by
+      // Chrome after 30 s of silence). Then start again where the page says.
       if (await hasOffscreen()) {
         await toOffscreen({ cmd: 'resume', tabId, fallback: { tabId, ...msg.payload } });
       } else {
@@ -63,10 +80,25 @@ async function handleFromPage(msg, tabId) {
   }
 }
 
-function toTab(tabId, payload) {
-  // Fails on pages without our content script (chrome://, Web Store, tabs
-  // opened before install). Nothing useful to do there, so ignore.
-  chrome.tabs.sendMessage(tabId, { target: 'content', ...payload }).catch(() => {});
+function onPlayerEvent(msg) {
+  toTab(msg.tabId, msg.payload);
+  // `idle` = the player has nothing left to do (ended, stopped, error).
+  if (msg.idle) scheduleClose();
+}
+
+// --------------------------------------------------- offscreen lifecycle
+
+let closeTimer = null;
+function scheduleClose() {
+  cancelClose();
+  closeTimer = setTimeout(async () => {
+    closeTimer = null;
+    if (await hasOffscreen()) chrome.offscreen.closeDocument().catch(() => {});
+  }, CLOSE_AFTER_IDLE_MS);
+}
+function cancelClose() {
+  clearTimeout(closeTimer);
+  closeTimer = null;
 }
 
 async function hasOffscreen() {
@@ -90,7 +122,7 @@ async function ensureOffscreen() {
   await creating;
 }
 
-// The new document may need a moment before its listener is registered.
+// A new document may need a moment before its listener is registered.
 async function toOffscreen(msg) {
   for (let attempt = 0; attempt < 20; attempt++) {
     try {
@@ -99,5 +131,29 @@ async function toOffscreen(msg) {
     } catch {
       await new Promise((r) => setTimeout(r, 50));
     }
+  }
+}
+
+// ------------------------------------------------------------- helpers
+
+function toTab(tabId, payload) {
+  // Fails on pages without our content script (chrome://, Web Store, tabs
+  // opened before install). Nothing useful to do there, so ignore.
+  chrome.tabs.sendMessage(tabId, { target: 'content', ...payload }).catch(() => {});
+}
+
+async function activeTabId() {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  return tab?.id;
+}
+
+async function fetchVoices() {
+  const { serverUrl } = await chrome.storage.sync.get(KokoroSettings.DEFAULTS);
+  try {
+    const res = await fetch(`${serverUrl}/v1/audio/voices`, { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) return null;
+    return (await res.json()).voices;
+  } catch {
+    return null;
   }
 }

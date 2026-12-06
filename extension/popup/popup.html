@@ -16,6 +16,11 @@
       <code>./server/kokoro.sh start</code>
     </p>
 
+    <div class="actions">
+      <button id="read" class="primary">▶ Read</button>
+      <button id="stop">⏹ Stop</button>
+    </div>
+
     <label>
       Voice
       <select id="voice"></select>
@@ -23,26 +28,39 @@
 
     <label>
       Speed
-      <select id="speed">
-        <option value="0.75">0.75×</option>
-        <option value="1">1×</option>
-        <option value="1.25">1.25×</option>
-        <option value="1.5">1.5×</option>
-        <option value="1.75">1.75×</option>
-        <option value="2">2×</option>
-      </select>
+      <select id="speed"></select>
+    </label>
+
+    <div class="field">
+      Highlight colour
+      <div id="swatches" class="swatches"></div>
+    </div>
+
+    <label class="row">
+      <input type="checkbox" id="followAlong" />
+      Scroll to follow the sentence being read
     </label>
 
     <label class="row">
       <input type="checkbox" id="showButton" />
-      Show the floating read button on pages
+      Show the floating 🔊 button on pages
+    </label>
+
+    <label class="row inline">
+      Button corner
+      <select id="position">
+        <option value="right">Bottom right</option>
+        <option value="left">Bottom left</option>
+      </select>
     </label>
 
     <p class="hint">
-      Select text and press <kbd>Alt</kbd>+<kbd>R</kbd>, right-click → <b>Read with Kokoro</b>,
-      or click the purple button. Nothing selected = read the page.
+      <kbd>Alt</kbd>+<kbd>R</kbd> read / pause · <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> stop.<br />
+      Reads your selection; with nothing selected, the last AI reply
+      (ChatGPT, Claude, Gemini…) or the page.
     </p>
 
+    <script src="../lib/settings.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

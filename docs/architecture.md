@@ -4,10 +4,12 @@ This document explains how Kokoro Reader works on the inside: every part,
 every process, and what it costs your computer to run. It's written in plain
 English. When a technical word shows up, it gets explained right there.
 
-> **What's built and what's planned.** The server side (Steps 0–3b) is built
-> and measured. The Chrome extension (Steps 6–17) is **planned**: those parts
-> are marked 🔜 and describe the design we're going to build. This document
-> gets updated as each step lands.
+> **What's built and what's planned.** The server side is built and
+> measured. A first version of the Chrome extension (v0.1) is built too:
+> floating player, Alt+R, right-click menu, popup, PCM streaming, pause,
+> resume, previous/next and speed. It has been tested in Chrome 158.
+> Parts still marked 🔜 are planned: sentence highlighting on the page,
+> "read the last AI reply", an options page, and polish.
 
 All numbers in this document were measured on the development machine unless
 they say *estimate*:

@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "Kokoro Reader",
+  "version": "0.1.0",
+  "description": "Read any web page aloud with a local Kokoro TTS server. Free, private, nothing sent to the cloud.",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Kokoro Reader",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": ["contextMenus", "offscreen", "storage"],
+  "host_permissions": [
+    "http://127.0.0.1:8880/*",
+    "http://localhost:8880/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["lib/textCleaner.js", "lib/chunker.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "read-aloud": {
+      "suggested_key": { "default": "Alt+R" },
+      "description": "Read the selection (or page); press again to pause / resume"
+    }
+  }
+}

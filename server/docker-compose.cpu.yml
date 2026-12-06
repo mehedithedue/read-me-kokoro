@@ -1,0 +1,30 @@
+# Kokoro TTS server on CPU only — fallback for machines without an NVIDIA GPU
+# (laptops, small VPS). Slower than GPU, but Kokoro-82M is small enough to be usable.
+#
+# Start:  docker compose -f server/docker-compose.cpu.yml up -d
+# Stop:   docker compose -f server/docker-compose.cpu.yml down
+#
+# To run alongside the GPU server (e.g. for benchmarks), set another port:
+#   KOKORO_PORT=8881 docker compose -f server/docker-compose.cpu.yml up -d
+
+name: kokoro-cpu
+
+services:
+  kokoro:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:${KOKORO_VERSION:-v0.10.0}
+    container_name: kokoro-cpu
+    restart: unless-stopped
+    ports:
+      # Localhost only — see docker-compose.gpu.yml for why.
+      - "127.0.0.1:${KOKORO_PORT:-8880}:8880"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - API_LOG_LEVEL=${API_LOG_LEVEL:-INFO}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8880/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s

@@ -19,7 +19,11 @@ Long AI answers and articles are tiring to read on a screen, especially with dys
 - 🖍️ **Highlights the sentence being read** in the colour you choose, and scrolls to follow it
 - 🤖 **Reads the latest AI reply** on ChatGPT, Claude, Gemini, DeepSeek and Perplexity when nothing is selected
 - ⌨️ **Alt+R** to read/pause, **Alt+Shift+R** to stop, or right-click → **Read with Kokoro**
-- 🧹 **Clean speech**: skips code blocks, says "link" instead of spelling out URLs, ignores markdown symbols
+- 👉 **Start anywhere**: Alt+click any text, or right-click → **Read from here**
+- 📊 **Progress bar**: click it to jump to any part of the text
+- 🎧 **Voice preview**: hear a voice in the popup before you pick it
+- 📰 **Finds the article** on pages without proper tags, skipping menus, sidebars and footers
+- 🧹 **Clean speech**: skips code blocks and citation marks like [1], says "link" instead of spelling out URLs, ignores markdown symbols
 - 🎙️ **72 voices** in 9 languages, chosen from the popup or the player
 - ⚡ **Starts speaking in ~0.3 s** on a GTX 1060: audio streams sentence by sentence as raw PCM, with no gaps
 - 🌙 Dark mode, choice of corner, and an option to hide the floating button
@@ -154,6 +158,14 @@ After changing extension code, click ↻ on the extension in `chrome://extension
 | First sentence takes ~2 s after a break | Normal: the server freed GPU memory while idle and is reloading the model. Change `MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS` in `server/.env` |
 | No highlight on a site | Some sites re-render their text; reading still works. Check a colour other than ⊘ is picked in ⚙ |
 | More server help | [docs/server-guide.md](docs/server-guide.md) |
+
+## Similar projects
+
+Other people have built Kokoro readers too. Kokoro Reader's focus is **AI chat replies**, a **one-command start/stop that frees all GPU memory**, and **measured performance**. Ideas borrowed (re-implemented, not copied):
+
+- [armand0e/kokoro-reader](https://github.com/armand0e/kokoro-reader): runs Kokoro in the browser with WebGPU. Inspired the progress bar and the roadmap item below.
+- [hareesh-r/kokoro-reader](https://github.com/hareesh-r/kokoro-reader): word-level highlight, Alt+click to start from a word, voice preview.
+- [Read Aloud](https://github.com/Read-Aloud/read-aloud): the well-known reader extension (browser and cloud voices).
 
 ## Roadmap
 

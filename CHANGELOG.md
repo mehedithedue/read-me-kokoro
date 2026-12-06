@@ -6,6 +6,13 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Start reading anywhere: Alt+click any text, or right-click → "Read from here".
+- Clickable progress bar in the floating player to jump through the text.
+- Voice preview button (▶) in the popup.
+- Finds the main article on pages without `<article>`/`<main>`, so menus, sidebars and footers aren't read.
+- Citation and footnote markers like `[1]`, `[2, 3]` and `[citation needed]` are skipped.
+
 ## [0.2.0] - 2026-12-06
 
 ### Added

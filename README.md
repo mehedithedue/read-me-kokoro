@@ -1,34 +1,175 @@
 # Kokoro Reader
 
-A free, local, open-source alternative to Speechify: a Chrome extension that reads text aloud (especially long AI chat responses) using the [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) TTS model running on your own GPU.
+[![CI](https://github.com/mehedithedue/kokoro-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/mehedithedue/kokoro-reader/actions/workflows/ci.yml)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-> 🚧 Work in progress. Full documentation is coming.
+**A free, private, open-source alternative to Speechify: a Chrome extension that reads web pages and AI chat replies aloud with natural voices, using the [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) text-to-speech model on your own computer.**
 
-## Run the server
+No account, no subscription, no character limits, and nothing you read is sent to the cloud.
 
-```bash
-./server/kokoro.sh setup-venv   # one-time install
-./server/kokoro.sh start        # http://127.0.0.1:8880/web/
-./server/kokoro.sh stop         # frees the port and GPU memory
+![Kokoro Reader reading a page, with the current sentence highlighted and the options menu open](docs/screenshots/reading.png)
+
+## Why
+
+Long AI answers and articles are tiring to read on a screen, especially with dyslexia, low vision or tired eyes. Commercial readers like Speechify send your text to their servers and charge a monthly fee for good voices. Kokoro is small enough (82 million parameters) to run on an old gaming GPU, or even on the CPU, with voices that sound human.
+
+## Features
+
+- 🔊 **Floating player on every page**: play/pause, previous/next sentence, stop, speed 0.75×–2×
+- 🖍️ **Highlights the sentence being read** in the colour you choose, and scrolls to follow it
+- 🤖 **Reads the latest AI reply** on ChatGPT, Claude, Gemini, DeepSeek and Perplexity when nothing is selected
+- ⌨️ **Alt+R** to read/pause, **Alt+Shift+R** to stop, or right-click → **Read with Kokoro**
+- 🧹 **Clean speech**: skips code blocks, says "link" instead of spelling out URLs, ignores markdown symbols
+- 🎙️ **72 voices** in 9 languages, chosen from the popup or the player
+- ⚡ **Starts speaking in ~0.3 s** on a GTX 1060: audio streams sentence by sentence as raw PCM, with no gaps
+- 🌙 Dark mode, choice of corner, and an option to hide the floating button
+- 🪶 **Light on resources**: the server frees GPU memory when idle, the audio page closes when reading ends, and the highlight never changes the page's HTML
+
+<img src="docs/screenshots/popup.png" alt="Popup with Read/Stop, voice, speed and highlight colour" width="260">
+
+## How it works
+
+```
+Chrome extension ──(HTTP, 127.0.0.1 only)──▶ Kokoro server (your PC) ──▶ GPU or CPU
+   page text → clean → split into sentences → stream raw audio back → play + highlight
 ```
 
-Full instructions (venv or Docker, new machines, troubleshooting): [docs/server-guide.md](docs/server-guide.md)
+The extension cleans the text and splits it into sentences. It asks the local [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) server for each one, plays the streamed audio gaplessly with the Web Audio API, and highlights the sentence on the page. Details: [docs/architecture.md](docs/architecture.md).
 
-## Install the Chrome extension
+## Performance
 
-1. Start the server (above).
-2. Open `chrome://extensions` and turn on **Developer mode** (top right).
-3. Click **Load unpacked** and choose the `extension/` folder.
-4. Reload any tabs that were already open.
+Measured with `server/scripts/benchmark.py` ([full results](docs/benchmarks.md)):
 
-Then select text and press **Alt+R**, right-click → **Read with Kokoro**, or click the purple 🔊 button in the corner of any page. With nothing selected, it reads the whole page.
+| Hardware | First audio (one sentence) | Speed vs real time |
+|---|---|---|
+| NVIDIA GTX 1060 6 GB | **0.31 s** | **17–18×** |
+| Ryzen 5 3600, CPU only | 1.5 s | 3× |
+
+---
+
+## Quick start
+
+Tested on **Ubuntu 24.04** and **Pop!_OS** with Chrome. Other Linux distributions should work too. Windows/macOS: see [Roadmap](#roadmap).
+
+### What you need
+
+| | Needed for |
+|---|---|
+| Linux, ~15 GB free disk | everything |
+| Google Chrome 116+ (or Chromium, Brave, Edge) | the extension |
+| `git`, `curl` | download |
+| NVIDIA GPU + driver (`nvidia-smi` works), *optional* | fast speech; without it Kokoro runs on the CPU |
+
+### 1. Download
+
+```bash
+git clone https://github.com/mehedithedue/kokoro-reader.git
+cd kokoro-reader
+```
+
+### 2. Install the speech server (one time, ~10 minutes)
+
+```bash
+sudo apt install -y espeak-ng                      # turns text into pronunciation
+curl -LsSf https://astral.sh/uv/install.sh | sh    # fast Python package manager
+# open a new terminal so `uv` is on your PATH, then:
+./server/kokoro.sh setup-venv                      # add --cpu if you have no NVIDIA GPU
+cp server/.env.example server/.env
+sed -i 's/^KOKORO_MODE=docker/KOKORO_MODE=venv/' server/.env
+```
+
+`setup-venv` downloads Kokoro-FastAPI, the Python packages (~5 GB with GPU support) and the model. Prefer Docker? See [docs/server-guide.md](docs/server-guide.md#optional-docker-mode).
+
+### 3. Start the server
+
+```bash
+./server/kokoro.sh start              # add --cpu to force CPU
+./server/scripts/test-tts.sh --play   # optional: you should hear a sentence
+```
+
+| Command | What it does |
+|---|---|
+| `./server/kokoro.sh start` | Start the server on http://127.0.0.1:8880 |
+| `./server/kokoro.sh stop` | Stop it and free all GPU memory, the port, and leftover temp audio |
+| `./server/kokoro.sh status` | Is it running? Which mode? GPU memory |
+| `./server/kokoro.sh logs` | Follow the server log |
+
+### 4. Install the extension
+
+1. Open `chrome://extensions` and turn on **Developer mode** (top right).
+2. Click **Load unpacked** and choose the `extension/` folder of this repo.
+3. Pin it: 🧩 puzzle icon → 📌 next to **Kokoro Reader**.
+4. Reload tabs that were already open.
+
+### 5. Use it
+
+- Select text and press **Alt+R**, or click the purple 🔊 button, or right-click → **Read with Kokoro**.
+- Nothing selected? It reads the latest AI reply on chat sites, otherwise the main text of the page.
+- **⚙** in the player: highlight colour, follow-along scrolling, voice.
+- The toolbar popup shows whether the server is online and holds all settings.
+
+If **Alt+R** does nothing, another extension may own it: change it at `chrome://extensions/shortcuts`.
+
+---
+
+## Project structure
+
+```
+kokoro-reader/
+├── extension/                 Chrome extension (Manifest V3, plain JS, no build step)
+│   ├── manifest.json
+│   ├── background.js          service worker: menu, shortcuts, message routing
+│   ├── offscreen.html/.js     streams PCM from the server and plays it (Web Audio)
+│   ├── content.js/.css        floating player, page text, sentence highlight
+│   ├── popup/                 toolbar popup: Read/Stop and settings
+│   ├── lib/                   textCleaner, chunker, textLocator, settings
+│   ├── config/siteSelectors.js  where AI chat sites put their replies
+│   └── icons/
+├── server/
+│   ├── kokoro.sh              start / stop / status / logs / setup-venv
+│   ├── docker-compose.gpu.yml / .cpu.yml
+│   ├── .env.example           settings template (copy to .env)
+│   └── scripts/               check-gpu.sh, test-tts.sh, benchmark.py
+├── tests/                     node:test unit tests
+├── tools/                     lint.mjs, make-icons.py
+└── docs/                      architecture, server guide, benchmarks, learning notes
+```
 
 ## Development
 
 ```bash
-npm test     # unit tests for the text cleaner and chunker (Node 20+)
+npm test         # unit tests (Node 20+, no dependencies)
+npm run lint     # syntax, manifest and "no secrets/audio committed" checks
 ```
+
+After changing extension code, click ↻ on the extension in `chrome://extensions` and reload the page. CI runs both commands on every push.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Popup says **Server offline** | `./server/kokoro.sh start` |
+| Nothing happens on a page | Reload the tab (it was open before the extension was installed). Chrome pages (`chrome://…`, Web Store) can't be read |
+| "Kokoro Reader was updated. Please reload this page." | Reload the tab after reloading the extension |
+| First sentence takes ~2 s after a break | Normal: the server freed GPU memory while idle and is reloading the model. Change `MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS` in `server/.env` |
+| No highlight on a site | Some sites re-render their text; reading still works. Check a colour other than ⊘ is picked in ⚙ |
+| More server help | [docs/server-guide.md](docs/server-guide.md) |
+
+## Roadmap
+
+- Run Kokoro fully in the browser with [kokoro-js](https://www.npmjs.com/package/kokoro-js) and WebGPU (no server needed)
+- Agentic mode: an LLM summarises a long answer first, then reads the summary
+- Word-level highlighting
+- Firefox support
+- Windows (PowerShell) and macOS start scripts
+- Optional remote server (VPS) with HTTPS and an API key
+
+## Credits
+
+- [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by **hexgrad**, the text-to-speech model (Apache 2.0)
+- [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) by **remsky**, the OpenAI-compatible server this project runs
+- [espeak-ng](https://github.com/espeak-ng/espeak-ng) for phonemes
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) © 2026 Mehedi Hasan

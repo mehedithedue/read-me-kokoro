@@ -6,6 +6,26 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
+### Added
+- Highlight the sentence being read on the page (CSS Custom Highlight API, no DOM changes), in a colour of your choice, with optional follow-along scrolling.
+- Options menu (⚙) in the floating player: highlight colour, follow-along, voice.
+- Popup: Read / Stop buttons, highlight colour, button corner (left/right), dark mode.
+- Reads the newest AI reply on ChatGPT, Claude, Gemini, DeepSeek and Perplexity when nothing is selected (`config/siteSelectors.js`, falls back to the page).
+- Alt+Shift+R stops reading.
+- `server/scripts/test-tts.sh` (health, voices, PCM, streaming, `--play`) and `server/scripts/benchmark.py`, with results in `docs/benchmarks.md` (GPU and CPU).
+- CI workflow running `npm test` and `npm run lint` on Node 20 and 22.
+- `docs/learning-notes.md` and screenshots.
+
+### Changed
+- One sentence per request (40–250 characters): faster first audio, sentence-by-sentence highlight and prev/next.
+- The server unloads the model after 5 idle minutes by default (`MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS=300`), freeing ~730 MB of GPU memory.
+- The offscreen audio page closes 3 s after reading ends instead of after Chrome's 30 s.
+- README rewritten as a full quick-start guide for new machines.
+
+## [0.1.0] - 2026-12-05
+
 ### Added
 - Repository scaffold: license, README, changelog, .gitignore.
 - `server/scripts/check-gpu.sh` to verify Docker GPU access.

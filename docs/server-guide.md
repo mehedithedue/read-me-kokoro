@@ -28,6 +28,8 @@ All commands run from the repository root (`kokoro-reader/`).
 | Watch the logs | `./server/kokoro.sh logs` (Ctrl+C to quit) |
 | One-time venv install | `./server/kokoro.sh setup-venv` (`--cpu` for CPU-only machines) |
 | Check Docker can see the GPU | `./server/scripts/check-gpu.sh` |
+| Test the running server | `./server/scripts/test-tts.sh` (`--play` to hear it) |
+| Measure speed | `python3 server/scripts/benchmark.py` |
 
 ### What `stop` guarantees
 
@@ -49,6 +51,15 @@ The ~1.1 GB left over belongs to the desktop (Xorg, browser), not Kokoro.
 
 The server does **not** start by itself at boot. Run `start` when you want
 to use it, and `stop` when you're done.
+
+### Saving GPU memory while it runs
+
+You don't have to `stop` between reading sessions. With
+`MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS=300` in `server/.env` (the default in
+`.env.example`), the server unloads the model after 5 idle minutes. Kokoro's
+GPU memory drops from ~850 MB to ~120 MB, and the next request reloads it
+automatically (that one sentence takes ~2 s instead of ~0.3 s). Set it to
+`0` to keep the model loaded all the time.
 
 ---
 
@@ -124,7 +135,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 ### 3. Clone and install
 
 ```bash
-git clone <this-repo-url> kokoro-reader
+git clone https://github.com/mehedithedue/kokoro-reader.git
 cd kokoro-reader
 ./server/kokoro.sh setup-venv        # ~5 GB download; add --cpu if no NVIDIA GPU
 cp server/.env.example server/.env
@@ -135,7 +146,7 @@ sed -i 's/^KOKORO_MODE=docker/KOKORO_MODE=venv/' server/.env
 
 ```bash
 ./server/kokoro.sh start
-# Open http://127.0.0.1:8880/web/ and play a sentence
+./server/scripts/test-tts.sh --play   # checks + you should hear a sentence
 ./server/kokoro.sh stop
 ```
 

@@ -4,12 +4,10 @@ This document explains how Kokoro Reader works on the inside: every part,
 every process, and what it costs your computer to run. It's written in plain
 English. When a technical word shows up, it gets explained right there.
 
-> **What's built and what's planned.** The server side is built and
-> measured. A first version of the Chrome extension (v0.1) is built too:
-> floating player, Alt+R, right-click menu, popup, PCM streaming, pause,
-> resume, previous/next and speed. It has been tested in Chrome 158.
-> Parts still marked 🔜 are planned: sentence highlighting on the page,
-> "read the last AI reply", an options page, and polish.
+> **Status (v0.2.0).** Everything described here is built, measured and
+> tested in Chrome 158: the local server, and the extension with its floating
+> player, sentence highlighting, AI-reply detection, popup and PCM streaming.
+> The optional VPS deployment is still on the roadmap.
 
 All numbers in this document were measured on the development machine unless
 they say *estimate*:
@@ -53,11 +51,11 @@ flowchart LR
   subgraph Browser["Chrome (your browser)"]
     direction TB
     Page["Web page<br/>claude.ai, chatgpt.com, any site"]
-    CS["🔜 content.js<br/>reads selection / last AI reply,<br/>highlights sentence"]
-    SW["🔜 background.js<br/>service worker:<br/>menus, Alt+R, message routing"]
-    OFF["🔜 offscreen.html + offscreen.js<br/>audio queue + playback"]
-    POP["🔜 popup / options pages"]
-    LIB["🔜 lib/: textCleaner, chunker, ttsClient"]
+    CS["content.js<br/>reads selection / last AI reply,<br/>floating player, highlight"]
+    SW["background.js<br/>service worker:<br/>menu, shortcuts, message routing"]
+    OFF["offscreen.html + offscreen.js<br/>PCM streaming + playback"]
+    POP["popup<br/>Read/Stop + settings"]
+    LIB["lib/: textCleaner, chunker,<br/>textLocator, settings"]
     Page --- CS
     CS <-->|chrome.runtime messages| SW
     POP <-->|messages| SW
@@ -138,7 +136,7 @@ JavaScript are run directly. The heavy, pre-compiled parts (PyTorch, CUDA
 libraries, FFmpeg) come as ready-made binaries that we download. So "build"
 here really means *install and assemble*.
 
-### 2a. The extension (🔜 Steps 9–17): no build step at all
+### 2a. The extension: no build step at all
 
 - The extension is plain JavaScript using ES modules (`import` / `export`).
 - Chrome reads the files straight from the `extension/` folder when you click
@@ -362,7 +360,7 @@ Here is what happens when the extension asks for one chunk of speech:
 ```mermaid
 sequenceDiagram
   autonumber
-  participant EXT as 🔜 Extension (offscreen.js)
+  participant EXT as Extension (offscreen.js)
   participant UV as uvicorn (event loop thread)
   participant MW as Middleware
   participant RT as /v1/audio/speech route
@@ -493,7 +491,8 @@ Python process (1 per server, WEB_CONCURRENCY=1)
   user on loopback the difference is microseconds.
 - **Two requests at once** (for example, the extension's prefetch) both
   work, but they share one GPU, so each one gets slower. The extension
-  design (🔜 Step 11) keeps at most 1 playing + 2 prefetching.
+  player only fetches ahead while less than ~20 s of audio is queued
+  (about 1–3 sentences), so it rarely has more than one request open.
 
 ### 4d. Caches and state
 
@@ -502,7 +501,7 @@ the files listed in §5.
 
 | Cache | Where | Size / policy | Invalidated when |
 |---|---|---|---|
-| Model weights | VRAM | 1 model, stays loaded | `stop`, or idle auto-unload if `MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS` > 0 |
+| Model weights | VRAM | 1 model | `stop`, or after 5 idle minutes (`MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS=300` in `.env`); the next request reloads it (~2 s) |
 | Voice tensors | RAM / VRAM | LRU (least recently used), 64 entries | Oldest dropped when a 65th voice is used |
 | `KPipeline` per language | RAM | One per language code (`a` = US English, `b` = UK English, …) | Process exit |
 | misaki dictionaries | RAM | Loaded once per language | Process exit |
@@ -564,38 +563,98 @@ samples per second, mono).
   which lands in `api/temp_files/`. The extension never asks for that, and
   `kokoro.sh stop` deletes any such leftovers.
 
-### 4f. 🔜 Extension internals (planned design, Steps 9–17)
+### 4f. Extension internals
 
 ```mermaid
 flowchart TB
-  U(["You: right-click 'Read with Kokoro' / Alt+R / popup"])
-  U --> SW["background.js (service worker)"]
-  SW -->|"ask for text"| CS["content.js in the page"]
-  CS -->|"selection or last AI reply<br/>(selectors from config/siteSelectors.js)"| SW
-  SW -->|"ensure offscreen doc exists,<br/>send text"| OFF["offscreen.js"]
-  OFF --> CL["textCleaner: strip markdown,<br/>skip code blocks, URL → 'link'"]
-  CL --> CH["chunker: 150–300 char sentences"]
-  CH --> Q["queue: play chunk N,<br/>prefetch N+1 and N+2"]
-  Q -->|"fetch(), response_format: pcm"| SRV[("Kokoro server")]
-  SRV -->|"ReadableStream of raw PCM"| Q
-  Q --> A["Web Audio API: Int16 → Float32,<br/>schedule pieces back-to-back"]
-  OFF -->|"progress: chunk i of n"| SW
-  SW -->|"highlight sentence i"| CS
+  U(["You: Alt+R / 🔊 button / right-click / popup Read"])
+  U --> CS["content.js (in the page)"]
+  CS --> SRC{"What to read?"}
+  SRC -->|"text selected"| SEL["selection"]
+  SRC -->|"AI chat site"| AI["newest reply<br/>config/siteSelectors.js"]
+  SRC -->|"otherwise"| PG["article / main / body"]
+  SEL & AI & PG --> CL["textCleaner: markdown, code, URLs"]
+  CL --> CH["chunker: ~1 sentence, 40–250 chars"]
+  CH --> LOC["textLocator: chunk → page words"]
+  CH -->|"play {chunks, start, voice, speed}"| SW["background.js (router)"]
+  SW -->|"create if needed"| OFF["offscreen.js (player)"]
+  OFF -->|"fetch, response_format: pcm"| SRV[("Kokoro server")]
+  SRV -->|"ReadableStream of raw PCM"| OFF
+  OFF --> A["Web Audio API:<br/>Int16 → Float32, back-to-back"]
+  OFF -->|"progress: sentence i"| SW --> CS
+  CS --> HL["CSS Custom Highlight<br/>+ follow-along scroll"]
 ```
 
+**Who owns what.**
+
+| Part | Lives | Owns | Why there |
+|---|---|---|---|
+| `content.js` | In each page, as long as the tab | The chunks, the current sentence, the floating player, the highlight | The page outlives the other two parts |
+| `background.js` | Service worker; Chrome stops it after ~30 s idle | Nothing (stateless router), menu, shortcuts, voice list fetch | State kept here would be lost |
+| `offscreen.js` | Hidden page; closed 3 s after reading ends | One playback session: open requests, the audio clock | Only a page with a DOM can play audio in MV3 |
+| `popup.js` | While the popup is open | Settings UI, Read/Stop | — |
+
+Settings (voice, speed, highlight colour, follow-along, corner, button on/off)
+live in `chrome.storage.sync` and are defined once in `lib/settings.js`.
+Every open tab listens for changes, so a new colour applies immediately.
+
+**Messages.** All parts talk through `chrome.runtime` messages with a
+`target` field (`bg`, `offscreen`, `content`). The player tags each event
+with the tab it belongs to, so the background never has to remember anything.
+
+**Playback, step by step** (`offscreen.js`):
+
+1. `play` arrives with all chunks and a start index. Any older session is
+   finished first: its requests aborted, its `AudioContext` closed.
+2. For each chunk: wait while more than 20 s of audio is already queued,
+   then `fetch()` it as PCM and read the body as a stream.
+3. Every ≥0.25 s of samples becomes an `AudioBuffer`, scheduled at
+   `nextTime` (where the previous piece ends). Back-to-back scheduling on the
+   audio clock is sample-accurate, so there are no gaps or clicks.
+4. A 100 ms timer compares the audio clock with each chunk's start time and
+   reports `progress` when the audible sentence changes, and `ended` after
+   the last sample.
+5. Pause = `AudioContext.suspend()`: the clock and everything scheduled
+   freeze. Resume = `resume()`. If Chrome closed the player during a long
+   pause, resume restarts from the page's current sentence instead.
+6. Speed, voice, previous and next all simply start a new session from the
+   right sentence, so there's only one code path to get right.
+
+**Sentence highlighting** (`content.js` + `lib/textLocator.js`):
+
+1. When reading starts, every *visible* word under the source element (or
+   inside the selection) is indexed with its text node and offsets.
+2. `locateChunks()` finds each spoken chunk in that word list by matching
+   3-word runs from anywhere in the chunk, searching forward from the last
+   match. This survives the cleaner's changes ("link", "Code block
+   skipped", added full stops) and repeated phrases.
+3. When a sentence becomes audible, its words become a DOM `Range`, painted
+   with the **CSS Custom Highlight API** (`CSS.highlights` and
+   `::highlight(kokoro-yellow)` in `content.css`). The page's HTML is never
+   modified: no wrapper `<span>`s, so it can't break a site's layout or
+   scripts, and clearing it is instant.
+4. With *follow along* on, the sentence is scrolled to the centre only when
+   it's off screen. `scrollIntoView` also works inside chat apps' scrolling
+   panels.
+5. If a site re-renders and the text nodes disappear, the highlight quietly
+   stops; reading continues.
+
+**Why one sentence per request?** The first audio arrives sooner (0.3 s vs
+0.7 s for a paragraph), and the highlight, progress and previous/next all
+move sentence by sentence.
+
 - **Why an offscreen document?** In Manifest V3, the background script is a
-  *service worker*. It has no DOM and can't play audio, and Chrome shuts it
+  *service worker*. It has no DOM, can't play audio, and Chrome shuts it
   down after about 30 s of inactivity. An *offscreen document* is a hidden
-  page the extension owns. It can play audio and stays alive while it does.
-- **Why prefetch 2 chunks?** The server makes a sentence in ~0.25 s, and
-  saying it takes several seconds. Asking for the next two while one plays
-  means there's always audio ready, so you hear no gaps.
+  page the extension owns, which can play audio.
 - **Why the extension splits text itself** when the server can also split:
   sentence-sized requests let us pause, skip back or forward, highlight the
   current sentence, and stop quickly.
-- **CORS:** pages can't normally call `localhost`. The extension gets
-  permission through `host_permissions: ["http://localhost:8880/*"]` in the
-  manifest, so it's allowed and websites are not.
+- **CORS and local network access:** websites can't freely call
+  `127.0.0.1`. The extension's own pages (popup, offscreen, background) get
+  permission through `host_permissions: ["http://127.0.0.1:8880/*"]` in the
+  manifest. That's why content scripts never call the server directly: they
+  ask the background script (for the voice list) or the offscreen player.
 
 ---
 
@@ -680,6 +739,15 @@ Docker image (optional)           kokoro-fastapi-gpu:v0.10.0          12.8 GB
 > it takes to listen. Step 5 adds a proper benchmark, including the true
 > *time to first audio*. (curl's "first byte" is just the HTTP headers.)
 
+**Idle auto-unload.** With `MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS=300` (the
+default in `.env.example`), the server unloads the model after 5 minutes
+without requests. Measured: Kokoro's GPU memory drops from **850 MiB to
+116 MiB** (only the CUDA context stays). The next request reloads it in
+**~1.9 s** instead of ~0.2 s, then everything is back to normal.
+
+**CPU-only mode** (`start --cpu`): ~1.9 GB RAM, first audio ~1.5 s per
+sentence, 3× faster than real time. See [benchmarks.md](benchmarks.md).
+
 ### 6b. CPU: how the work maps to cores
 
 - During generation, **one core runs at ~100%**. That's the Python thread
@@ -749,7 +817,7 @@ NVIDIA GPU awake and drains the battery.
 
 | Failure | What you see | Why | Handling |
 |---|---|---|---|
-| Server not running | 🔜 Extension shows "server offline" | Single local server = single point of failure | Run `kokoro.sh start`. 🔜 Step 17 adds a clear message |
+| Server not running | Player shows "Can't reach the Kokoro server…", popup shows *Server offline* | Single local server = single point of failure | Run `kokoro.sh start` |
 | Port 8880 taken | `Port 8880 is busy` | Another program on the port | `kokoro.sh stop`, or set `KOKORO_PORT` |
 | GPU out of memory | Request returns an error | Other apps (games, browsers) using VRAM, mostly on 4 GB cards | Close GPU-heavy apps, or start with `--cpu` |
 | NVIDIA driver updated without reboot | CUDA errors at startup | Kernel module and libraries don't match | Reboot |
@@ -757,7 +825,7 @@ NVIDIA GPU awake and drains the battery.
 | espeak-ng missing | `start` refuses | Needed for phonemes | `sudo apt install espeak-ng` |
 | Flaky network during setup | `connection reset` | Large downloads | Automatic retries; cache resumes |
 | Hung server | `stop` waits 15 s, then forces | — | SIGKILL; the driver still frees VRAM |
-| Two reads at once (clicking Read twice) | 🔜 Overlapping audio | Race between two queues | 🔜 Step 17: a new read cancels the old one |
+| Two reads at once (clicking Read twice, or in two tabs) | No overlap | One player, one session | A new read replaces the old one; the old tab is told it stopped |
 | Client disconnects mid-stream | — | — | Server checks between chunks and stops generating |
 
 ### 7b. Bottlenecks and backpressure
@@ -770,10 +838,11 @@ NVIDIA GPU awake and drains the battery.
 - **Backpressure** (slowing the producer when the consumer can't keep up):
   the server waits for each audio chunk to be written to the socket before it
   makes the next, so a slow reader slows generation. On the extension side,
-  the 2-chunk prefetch limit 🔜 is the backpressure.
+  the ~20 s lookahead limit is the backpressure (it also stops fetching
+  while paused, because a paused audio clock doesn't move).
 - **Token limit:** the model handles at most 510 tokens per pass. The
   server's splitter keeps chunks at 175–250 (max 450), and the extension's
-  150–300 *character* chunks are well under that.
+  40–250 *character* chunks are well under that.
 
 ### 7c. Observability: how to see what's going on
 
@@ -788,7 +857,7 @@ NVIDIA GPU awake and drains the battery.
 | Docker `healthcheck` | Docker marks the container `(healthy)` / `(unhealthy)` |
 | `nvidia-smi` / `nvidia-smi -l 1` | GPU memory, usage, power, temperature |
 | `ENABLE_DEBUG_ENDPOINTS=true` | Extra `/debug/*` routes with process and host info (off by default) |
-| 🔜 Chrome DevTools | Service worker and offscreen consoles, network tab for server calls |
+| Chrome DevTools | `chrome://extensions` → *service worker* / *offscreen.html* links open their consoles; the Network tab shows each speech request |
 
 **Not included (on purpose, for now):** metrics (Prometheus), tracing
 (OpenTelemetry) and alerting. They're overkill for a single-user local app.

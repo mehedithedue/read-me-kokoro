@@ -28,7 +28,7 @@ def is_loopback(host: str) -> bool:
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(prog="kokoro_reader", description="Kokoro Reader TTS server")
+    p = argparse.ArgumentParser(prog="kokoro_reader", description="Read Me, Kokoro TTS server")
     p.add_argument("--engine", choices=["gpu", "lite"], default=env("KOKORO_ENGINE", "lite"))
     p.add_argument("--host", default=env("KOKORO_HOST", "127.0.0.1"))
     p.add_argument("--port", type=int, default=int(env("KOKORO_PORT", "8880")))

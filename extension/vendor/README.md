@@ -14,7 +14,7 @@ used only by `engines/browserWorker.js`; the server engines don't need them.
 (Apache-2.0, Hugging Face) and `phonemizer` (Apache-2.0, Xenova), which embeds
 **eSpeak NG compiled to WebAssembly (GPL-3.0-or-later)**, see
 `kokoro-js/ESPEAK-NG-COPYING`. eSpeak NG source: https://github.com/espeak-ng/espeak-ng.
-The rest of Kokoro Reader is MIT; the GPL applies to this bundled eSpeak NG code.
+The rest of Read Me, Kokoro is MIT; the GPL applies to this bundled eSpeak NG code.
 
 The ONNX Runtime files must match the version bundled in `kokoro.web.js`
 (Transformers.js 3.5.1), so take them from that exact Transformers.js release.

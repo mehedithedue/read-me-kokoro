@@ -6,7 +6,7 @@ here, so this is the single source of truth.
 
 ## What this project is
 
-Kokoro Reader: a free, private, open-source Speechify alternative. A Chrome
+Read Me, Kokoro: a free, private, open-source Speechify alternative. A Chrome
 extension reads web pages and AI chat replies aloud with the Kokoro-82M
 text-to-speech model, running on the user's own machine. Public portfolio
 project: code quality, docs and commit history matter.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# kokoro-reader: the Kokoro Reader server command, run from this folder.
+# kokoro-reader: the Read Me, Kokoro server command, run from this folder.
 #   ./kokoro-reader setup     ./kokoro-reader start     ./kokoro-reader --help
 # Needs Python 3.9+ (or uv, which brings its own Python).
 DIR=$(cd "$(dirname "$0")" && pwd)

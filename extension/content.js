@@ -277,7 +277,7 @@
     } catch {
       // After the extension is reloaded/updated, this old copy of the script
       // is cut off until the page is reloaded.
-      showMessage('Kokoro Reader was updated. Please reload this page.');
+      showMessage('Read Me, Kokoro was updated. Please reload this page.');
       setStatus('error');
       return Promise.resolve(null);
     }
@@ -395,7 +395,7 @@
           outline: 2px solid var(--accent); outline-offset: 2px; }
       </style>
       <div class="wrap">
-        <div class="panel" role="region" aria-label="Kokoro Reader player" hidden>
+        <div class="panel" role="region" aria-label="Read Me, Kokoro player" hidden>
           <div class="top">
             <span class="status" role="status" aria-live="polite"></span>
             <span class="count"></span>

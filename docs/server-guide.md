@@ -1,7 +1,7 @@
 # Kokoro server guide
 
 How to set up, run and stop the local Kokoro text-to-speech server that the
-Kokoro Reader extension talks to.
+Read Me, Kokoro extension talks to.
 
 The server is [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI)
 (by remsky), which wraps the [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
@@ -206,8 +206,8 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 ### 3. Clone, check, install
 
 ```bash
-git clone https://github.com/mehedithedue/kokoro-reader.git
-cd kokoro-reader
+git clone https://github.com/mehedithedue/read-me-kokoro.git
+cd read-me-kokoro
 ./kokoro-reader doctor     # what this machine has, and the engine to use
 ./kokoro-reader setup      # installs that engine + downloads its model
 ```

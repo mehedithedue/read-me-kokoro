@@ -1,6 +1,6 @@
-# Kokoro Reader — Architecture and Internals
+# Read Me, Kokoro — Architecture and Internals
 
-This document explains how Kokoro Reader works on the inside: every part,
+This document explains how Read Me, Kokoro works on the inside: every part,
 every process, and what it costs your computer to run. It's written in plain
 English. When a technical word shows up, it gets explained right there.
 

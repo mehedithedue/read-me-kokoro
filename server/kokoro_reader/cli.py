@@ -775,7 +775,7 @@ def cmd_uninstall(args):
 # ------------------------------------------------------------------- main
 
 def build_parser():
-    p = argparse.ArgumentParser(prog="kokoro-reader", description="Local Kokoro text-to-speech server for Kokoro Reader.")
+    p = argparse.ArgumentParser(prog="kokoro-reader", description="Local Kokoro text-to-speech server for Read Me, Kokoro.")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="command", metavar="command")
 

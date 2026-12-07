@@ -1,6 +1,6 @@
 # Learning notes
 
-Concepts picked up while building Kokoro Reader, in the order they came up,
+Concepts picked up while building Read Me, Kokoro, in the order they came up,
 one or two plain sentences each.
 
 ## Running AI models locally

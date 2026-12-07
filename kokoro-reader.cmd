@@ -1,5 +1,5 @@
 @echo off
-rem kokoro-reader: the Kokoro Reader server command (Windows), run from this folder.
+rem kokoro-reader: the Read Me, Kokoro server command (Windows), run from this folder.
 rem   kokoro-reader setup     kokoro-reader start     kokoro-reader --help
 setlocal
 set "PYTHONPATH=%~dp0server;%PYTHONPATH%"

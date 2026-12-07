@@ -2,12 +2,12 @@
 
 <img src="extension/icons/icon128.png" alt="" width="80">
 
-# Kokoro Reader
+# Read Me, Kokoro
 
 **Free, private text-to-speech for Chrome.**
 Reads web pages and AI chat answers aloud with natural voices, running entirely on your own computer.
 
-[![CI](https://github.com/mehedithedue/kokoro-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/mehedithedue/kokoro-reader/actions/workflows/ci.yml)
+[![CI](https://github.com/mehedithedue/read-me-kokoro/actions/workflows/ci.yml/badge.svg)](https://github.com/mehedithedue/read-me-kokoro/actions/workflows/ci.yml)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 ![Chrome MV3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)
 ![Python 3.11+](https://img.shields.io/badge/server-Python%203.11%2B-3776AB?logo=python&logoColor=white)
@@ -23,7 +23,7 @@ No account · no subscription · no character limits · works offline
 
 Long AI answers and articles are tiring to read on a screen, especially with
 dyslexia, low vision or tired eyes. Paid readers send your text to their
-servers. Kokoro Reader uses the open [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
+servers. Read Me, Kokoro uses the open [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
 voice model on **your** machine: free, private, and it highlights each sentence as it reads.
 
 ### Why offline, in-browser reading matters
@@ -70,16 +70,16 @@ None of them uses PyTorch: the server engines run on ONNX Runtime and the browse
 **1. Install the extension** (everyone)
 
 ```bash
-git clone https://github.com/mehedithedue/kokoro-reader.git
+git clone https://github.com/mehedithedue/read-me-kokoro.git
 ```
 
-Open `chrome://extensions` → turn on **Developer mode** → **Load unpacked** → choose `kokoro-reader/extension`.
+Open `chrome://extensions` → turn on **Developer mode** → **Load unpacked** → choose `read-me-kokoro/extension`.
 Press **Alt+R** on any page. That's it: with no server it reads in the browser.
 
 **2. Optional: a local server** (faster). Needs [uv](https://docs.astral.sh/uv/getting-started/installation/), no sudo:
 
 ```bash
-cd kokoro-reader
+cd read-me-kokoro
 ./kokoro-reader setup     # picks GPU if you have NVIDIA, otherwise Lite
 ./kokoro-reader start     # http://127.0.0.1:8880; the extension finds it automatically
 ```

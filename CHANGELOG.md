@@ -6,6 +6,9 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **New name: Read Me, Kokoro** (repository `read-me-kokoro`). 61 other GitHub projects are called "kokoro-reader". The `kokoro-reader` command, data folders and Docker images keep their names, so existing installs keep working.
+
 ### Added (extension)
 - Next / previous sentence shortcuts: **Alt+.** and **Alt+,** (change them at `chrome://extensions/shortcuts`).
 - Keyboard control in the player: Space or K pause/resume, ←/→ previous/next sentence, Esc stop and close; the progress bar is a focusable slider.

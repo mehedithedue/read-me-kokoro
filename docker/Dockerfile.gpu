@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Kokoro Reader server, gpu engine (ONNX Runtime + CUDA, no PyTorch). linux/amd64.
+# Read Me, Kokoro server, gpu engine (ONNX Runtime + CUDA, no PyTorch). linux/amd64.
 #
 #   docker build -f docker/Dockerfile.gpu -t kokoro-reader:gpu .
 #   docker run -d --gpus all -p 127.0.0.1:8880:8880 -v kokoro-data:/data kokoro-reader:gpu
@@ -27,9 +27,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # ---- runtime --------------------------------------------------------------------
 FROM python:${PYTHON}-slim
-LABEL org.opencontainers.image.title="Kokoro Reader server (gpu)" \
+LABEL org.opencontainers.image.title="Read Me, Kokoro server (gpu)" \
       org.opencontainers.image.description="Local Kokoro-82M text-to-speech on NVIDIA GPUs (ONNX Runtime + CUDA 12, Pascal and newer)" \
-      org.opencontainers.image.source="https://github.com/mehedithedue/kokoro-reader" \
+      org.opencontainers.image.source="https://github.com/mehedithedue/read-me-kokoro" \
       org.opencontainers.image.licenses="MIT"
 RUN useradd --create-home --uid 10001 kokoro && install -d -o kokoro /data
 COPY --from=build /opt/venv /opt/venv

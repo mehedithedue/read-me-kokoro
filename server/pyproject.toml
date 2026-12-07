@@ -1,7 +1,7 @@
 [project]
 name = "kokoro-reader-server"
 version = "2.0.0"
-description = "Local Kokoro TTS server for Kokoro Reader: one HTTP API, one ONNX engine on the CPU (lite) or an NVIDIA GPU (gpu)"
+description = "Local Kokoro TTS server for Read Me, Kokoro: one HTTP API, one ONNX engine on the CPU (lite) or an NVIDIA GPU (gpu)"
 license = "MIT"
 requires-python = ">=3.11,<3.13"
 dependencies = [

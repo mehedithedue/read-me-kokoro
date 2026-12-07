@@ -1,6 +1,6 @@
 // siteSelectors.js — where AI chat sites put the assistant's replies.
 //
-// When nothing is selected on one of these sites, Kokoro Reader reads the
+// When nothing is selected on one of these sites, Read Me, Kokoro reads the
 // LAST matching element (the newest reply) instead of the whole page.
 //
 // Chat sites change their HTML often. If a selector stops matching, reading

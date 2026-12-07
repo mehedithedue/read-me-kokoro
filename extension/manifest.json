@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Kokoro Reader",
+  "name": "Read Me, Kokoro",
   "version": "2.0.0",
   "description": "Read any web page aloud with the Kokoro voice: on a local server (GPU or CPU) or right inside Chrome. Free and private.",
   "minimum_chrome_version": "116",
@@ -11,7 +11,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "Kokoro Reader",
+    "default_title": "Read Me, Kokoro",
     "default_popup": "popup/popup.html",
     "default_icon": {
       "16": "icons/icon16.png",

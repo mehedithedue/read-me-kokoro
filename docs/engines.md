@@ -1,6 +1,6 @@
 # Which mode should I use?
 
-Kokoro Reader always does the same job: it **reads text aloud with the Kokoro
+Read Me, Kokoro always does the same job: it **reads text aloud with the Kokoro
 voice model**. The only question is **where the model runs**. There are three
 places, called *engines*, and a few ways to start them. This page explains
 each one in plain English: what it is, why it exists, and who it's for.

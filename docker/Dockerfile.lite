@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Kokoro Reader server, lite engine (CPU, ONNX Runtime). Multi-arch: amd64, arm64.
+# Read Me, Kokoro server, lite engine (CPU, ONNX Runtime). Multi-arch: amd64, arm64.
 #
 #   docker build -f docker/Dockerfile.lite -t kokoro-reader:lite .
 #   docker run -d -p 127.0.0.1:8880:8880 -v kokoro-data:/data kokoro-reader:lite
@@ -24,9 +24,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # ---- runtime: just Python + the venv, as a non-root user ----------------------
 FROM python:${PYTHON}-slim
-LABEL org.opencontainers.image.title="Kokoro Reader server (lite)" \
-      org.opencontainers.image.description="Local Kokoro-82M text-to-speech, CPU (ONNX Runtime), for the Kokoro Reader extension" \
-      org.opencontainers.image.source="https://github.com/mehedithedue/kokoro-reader" \
+LABEL org.opencontainers.image.title="Read Me, Kokoro server (lite)" \
+      org.opencontainers.image.description="Local Kokoro-82M text-to-speech, CPU (ONNX Runtime), for the Read Me, Kokoro extension" \
+      org.opencontainers.image.source="https://github.com/mehedithedue/read-me-kokoro" \
       org.opencontainers.image.licenses="MIT"
 RUN useradd --create-home --uid 10001 kokoro && install -d -o kokoro /data
 COPY --from=build /opt/venv /opt/venv

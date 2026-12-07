@@ -42,7 +42,7 @@ class ModelError(Exception):
 # ----------------------------------------------------------------- places
 
 def data_dir() -> Path:
-    """The per-user data folder for Kokoro Reader (KOKORO_DATA_DIR overrides it)."""
+    """The per-user data folder for Read Me, Kokoro (KOKORO_DATA_DIR overrides it)."""
     if os.environ.get("KOKORO_DATA_DIR"):
         return Path(os.environ["KOKORO_DATA_DIR"]).expanduser()
     home = Path.home()

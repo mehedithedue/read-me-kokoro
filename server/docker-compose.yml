@@ -1,4 +1,4 @@
-# Kokoro Reader server in Docker: pick an engine with a profile.
+# Read Me, Kokoro server in Docker: pick an engine with a profile.
 #
 #   docker compose -f server/docker-compose.yml --profile lite up -d   # CPU, any machine
 #   docker compose -f server/docker-compose.yml --profile gpu up -d    # NVIDIA GPU (Container Toolkit)

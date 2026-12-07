@@ -156,7 +156,7 @@ def create_app(engine: Engine, settings: Settings | None = None, preload: bool =
         yield
         rt.stop()
 
-    app = FastAPI(title="Kokoro Reader server", version=__version__, docs_url="/docs", redoc_url=None, lifespan=lifespan)
+    app = FastAPI(title="Read Me, Kokoro server", version=__version__, docs_url="/docs", redoc_url=None, lifespan=lifespan)
     app.state.runtime = rt
 
     app.add_middleware(

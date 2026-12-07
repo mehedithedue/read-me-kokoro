@@ -173,3 +173,12 @@ def test_cancelled_job_frees_the_engine():
     worker.join(timeout=3)
     assert not worker.is_alive(), "worker stuck after cancel"
     assert rt.lock.acquire(timeout=1)
+
+
+def test_docker_may_listen_on_all_interfaces_without_key(monkeypatch):
+    """Inside a container 0.0.0.0 is required; the published port is the boundary."""
+    started = {}
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: started.update(kw))
+    monkeypatch.setattr("kokoro_reader.engines.create_engine", lambda *a, **k: FakeEngine())
+    main(["--host", "0.0.0.0", "--engine", "lite", "--run-mode", "docker"])
+    assert started["host"] == "0.0.0.0"

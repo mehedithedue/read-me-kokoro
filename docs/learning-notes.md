@@ -57,6 +57,10 @@ one or two plain sentences each.
 - **Pin and verify downloads.** A manifest with each file's size and SHA-256, tied to one exact source commit, means a model can't silently change or arrive corrupted, and the same files come down on every machine.
 - **OS data folders.** Each OS has a standard per-user place for app data (XDG on Linux, Application Support on macOS, LocalAppData on Windows); using it keeps big files out of the code folder and lets every run mode share them.
 
+- **Multi-stage Docker builds.** Build tools (uv, caches) stay in a first stage; the final image copies only the finished venv, so it's smaller and has less to attack.
+- **Non-root containers.** If something breaks out of the server, it's an ordinary user (uid 10001), not root. The data folder is the only place it can write.
+- **Inside a container, 0.0.0.0 is normal.** The container's network is private; *publishing* the port (`-p 127.0.0.1:8880:8880`) decides who can reach it.
+
 ## In-browser AI
 
 - **WebGPU vs WebAssembly.** WebGPU lets a web page run math on the graphics card; WebAssembly runs compiled code on the CPU. The in-browser engine tries WebGPU first and falls back to WebAssembly.

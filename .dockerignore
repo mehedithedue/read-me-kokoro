@@ -1,0 +1,8 @@
+# Only server/pyproject.toml, server/uv.lock and server/kokoro_reader are
+# needed to build the images. Everything else stays out of the build context
+# (smaller, faster, and no secrets or local environments leak into an image).
+*
+!server/pyproject.toml
+!server/uv.lock
+!server/kokoro_reader/
+server/kokoro_reader/**/__pycache__

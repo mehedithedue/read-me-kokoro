@@ -50,9 +50,15 @@ def parse_args(argv=None):
 def main(argv=None):
     args = parse_args(argv)
     # Decision: anything wider than this machine needs an explicit host AND a key.
+    # Exception: inside a container the server must listen on 0.0.0.0 to be
+    # reachable at all; there, *publishing* the port decides who can connect
+    # (our compose file publishes it on 127.0.0.1 only).
     if not is_loopback(args.host) and not args.api_key:
-        sys.exit(f"Refusing to listen on {args.host} without an API key. "
-                 "Set --api-key (or KOKORO_API_KEY), or keep the default host 127.0.0.1.")
+        if args.run_mode != "docker":
+            sys.exit(f"Refusing to listen on {args.host} without an API key. "
+                     "Set --api-key (or KOKORO_API_KEY), or keep the default host 127.0.0.1.")
+        print("WARNING: no API key. Publish the port on 127.0.0.1 only "
+              "(-p 127.0.0.1:8880:8880), or set KOKORO_API_KEY.", file=sys.stderr, flush=True)
 
     logging.basicConfig(level=args.log_level.upper(), format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
 

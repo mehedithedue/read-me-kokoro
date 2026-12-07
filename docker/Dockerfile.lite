@@ -1,0 +1,45 @@
+# syntax=docker/dockerfile:1
+# Kokoro Reader server, lite engine (CPU, ONNX Runtime). Multi-arch: amd64, arm64.
+#
+#   docker build -f docker/Dockerfile.lite -t kokoro-reader:lite .
+#   docker run -d -p 127.0.0.1:8880:8880 -v kokoro-data:/data kokoro-reader:lite
+#
+# The model (~206 MB, fp16) downloads into /data on the first start and is
+# checksum-verified; keep /data on a volume so it happens only once.
+
+ARG PYTHON=3.12
+
+# ---- build: resolve the locked dependencies into a venv -----------------------
+FROM python:${PYTHON}-slim AS build
+COPY --from=ghcr.io/astral-sh/uv:0.9.18 /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv UV_PYTHON_DOWNLOADS=never
+WORKDIR /src
+# Dependencies first (cached layer), then our code.
+COPY server/pyproject.toml server/uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --extra lite --no-install-project
+COPY server/kokoro_reader ./kokoro_reader
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --extra lite --no-editable
+
+# ---- runtime: just Python + the venv, as a non-root user ----------------------
+FROM python:${PYTHON}-slim
+LABEL org.opencontainers.image.title="Kokoro Reader server (lite)" \
+      org.opencontainers.image.description="Local Kokoro-82M text-to-speech, CPU (ONNX Runtime), for the Kokoro Reader extension" \
+      org.opencontainers.image.source="https://github.com/mehedithedue/kokoro-reader" \
+      org.opencontainers.image.licenses="MIT"
+RUN useradd --create-home --uid 10001 kokoro && install -d -o kokoro /data
+COPY --from=build /opt/venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONUNBUFFERED=1 \
+    KOKORO_DATA_DIR=/data \
+    KOKORO_RUN_MODE=docker \
+    KOKORO_HOST=0.0.0.0 \
+    KOKORO_ENGINE=lite
+USER kokoro
+VOLUME /data
+EXPOSE 8880
+# start-period covers the first-start model download.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=3 \
+  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8880/health', timeout=3)"]
+CMD ["python", "-m", "kokoro_reader"]

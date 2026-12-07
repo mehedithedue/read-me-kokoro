@@ -5,6 +5,7 @@ the espeakng-loader package, so nothing needs installing system-wide.
 """
 
 import asyncio
+import threading
 import logging
 import os
 from pathlib import Path
@@ -67,8 +68,22 @@ class LiteEngine(Engine):
         self.device = "cpu"
         # Speak once now: proves pronunciation (espeak-ng) works before we report
         # healthy, and makes the first real sentence faster.
-        for _ in self.synthesize("Ready.", "af_heart", 1.0):
-            pass
+        # In its own thread: load() may be called from inside a running event
+        # loop (server startup), and synthesize() drives a private loop.
+        failure = []
+
+        def warm_up():
+            try:
+                for _ in self.synthesize("Ready.", "af_heart", 1.0):
+                    pass
+            except Exception as err:  # re-raised below, in the caller's thread
+                failure.append(err)
+
+        t = threading.Thread(target=warm_up, name="lite-warm-up")
+        t.start()
+        t.join()
+        if failure:
+            raise failure[0]
 
     def unload(self) -> None:
         self._kokoro = None

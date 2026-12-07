@@ -6,6 +6,9 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Lite server failed to start from source: the load-time warm-up ran an event loop inside the server's own. It now runs in its own thread.
+
 ## [2.0.0] - 2026-12-06
 
 Three engines behind one API, our own server and Docker images, one command for everything.

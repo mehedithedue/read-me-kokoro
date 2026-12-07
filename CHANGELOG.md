@@ -6,38 +6,34 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-07
+
+First public release, as **Read Me, Kokoro**: three engines behind one API (GPU and Lite on ONNX Runtime with no PyTorch, plus in-browser), Docker images, one command for everything, and a keyboard- and screen-reader-friendly player.
+
 ### Changed
 - **New name: Read Me, Kokoro** (repository `read-me-kokoro`). 61 other GitHub projects are called "kokoro-reader". The `kokoro-reader` command, data folders and Docker images keep their names, so existing installs keep working.
-
-### Added (extension)
-- Next / previous sentence shortcuts: **Alt+.** and **Alt+,** (change them at `chrome://extensions/shortcuts`).
-- Keyboard control in the player: Space or K pause/resume, ←/→ previous/next sentence, Esc stop and close; the progress bar is a focusable slider.
-- Screen-reader support: every player button and colour swatch has a label, the status line is announced, the pause button says Pause/Resume, visible focus rings.
-- Cleaner speech for AI answers: emojis (with skin tones, families, keycaps) are dropped, → / -> / ⇒ are read as "to", a lone & as "and", bullet and check-mark symbols are skipped.
-
-### Fixed
-- CI: the CLI's Python 3.9 check runs on Ubuntu 24.04 (Ubuntu 26.04 runners don't offer Python 3.9).
-
-### Fixed (extension)
-- The player's voice list showed only "server offline" when no server was running; it now lists the in-browser engine's voices (Engine: Auto or In browser).
-
-### Changed
 - **No more PyTorch.** The gpu engine now runs the same ONNX model as lite, on ONNX Runtime's CUDA provider (`engines/onnx.py`, one engine for both). GTX 1060: first audio 0.41 s, 14× real time, 1.4 GB GPU memory (was 1.95 GB), install 2.9 GB (was 6.1 GB), Docker image 5.2 GB (was 10.4 GB). It refuses to start rather than silently falling back to the CPU.
 - English pronunciation on the gpu engine still comes from misaki (with spaCy, no PyTorch); lite uses espeak-ng through misaki's mapping, and is a little faster (4–5× real time).
 - One model folder for both engines (`models/onnx`); files from `models/lite` are moved, not downloaded again. The old PyTorch files in `models/gpu` are no longer used (`kokoro-reader cache clear` removes them).
 - macOS/Apple Silicon: the gpu engine is NVIDIA-only now; Macs use lite.
 
 ### Added
+- Next / previous sentence shortcuts: **Alt+.** and **Alt+,** (change them at `chrome://extensions/shortcuts`).
+- Keyboard control in the player: Space or K pause/resume, ←/→ previous/next sentence, Esc stop and close; the progress bar is a focusable slider.
+- Screen-reader support: every player button and colour swatch has a label, the status line is announced, the pause button says Pause/Resume, visible focus rings.
+- Cleaner speech for AI answers: emojis (with skin tones, families, keycaps) are dropped, → / -> / ⇒ are read as "to", a lone & as "and", bullet and check-mark symbols are skipped.
 - `kokoro-reader uninstall`: lists and removes the model files, both engines, logs and the Docker images and volume (asks first, `-y` to skip).
 
 ### Fixed
+- CI: the CLI's Python 3.9 check runs on Ubuntu 24.04 (Ubuntu 26.04 runners don't offer Python 3.9).
+- The player's voice list showed only "server offline" when no server was running; it now lists the in-browser engine's voices (Engine: Auto or In browser).
 - Lite server failed to start from source: the load-time warm-up ran an event loop inside the server's own. It now runs in its own thread.
 
-## [2.0.0] - 2026-12-06
+### Earlier work in this release
 
-Three engines behind one API, our own server and Docker images, one command for everything.
+The first version of the shared server, Docker images and CLI. (Its PyTorch gpu engine was replaced by the ONNX one above before release.)
 
-### Added
+#### Added
 - GitHub Actions CI: JS tests + lint, server unit tests, the `kokoro-reader` command on Linux/macOS/Windows (Python 3.9), and the lite image built for amd64 + arm64 and contract-tested.
 - `docs/roadmap.md`: what's next (smaller GPU engine without PyTorch, content rules, side panel, options page, Bangla engine…); FAQ on PyTorch, Docker sizes and Bangla in `docs/engines.md` and the README.
 - `docker/Dockerfile.gpu`: the gpu engine image (PyTorch 2.8 + CUDA 12.6, works on Pascal GTX 10xx and newer), non-root, healthcheck; PyTorch's compiled CUDA kernels are cached on the data volume.
@@ -53,12 +49,12 @@ Three engines behind one API, our own server and Docker images, one command for 
 - API key (`--api-key` / `KOKORO_API_KEY`, sent as `Authorization: Bearer` or `X-API-Key`). The server refuses to listen beyond 127.0.0.1 without one. CORS only allows browser extensions and localhost.
 - Dependencies pinned in `server/pyproject.toml` + `uv.lock`; the GPU extra pins torch 2.8.0+cu126 (last build with Pascal / GTX 10xx support) and bundles espeak-ng and the spaCy English model, so nothing is installed system-wide.
 
-### Changed
+#### Changed
 - `server/kokoro.sh` is now a thin wrapper around `kokoro-reader` (same commands, plus `setup-gpu` and `doctor`). Its Kokoro-FastAPI venv mode is deprecated; the gpu engine replaces it. espeak-ng no longer needs `sudo apt install`.
 - Lite mode downloads the **fp16** model by default (`setup-lite [fp16|int8|fp32]`, `KOKORO_LITE_PRECISION`): on a Ryzen 3600 it is 25% faster than int8 at the same quality (both ~2 dB from fp32; another voice is 5.5 dB). `server/scripts/compare_precision.py` measures speed, RAM and quality, and `--listen` plays them blind.
 - Lite mode now runs on the shared app (`python -m kokoro_reader --engine lite`); `server/lite/kokoro_lite.py` and its requirements file are replaced by it. Commands are unchanged.
 
-### Fixed
+#### Fixed
 - `kokoro-reader start` crashed when `server/.env` also set `KOKORO_PORT` or `KOKORO_API_KEY`.
 - The lite engine now speaks once while loading, so a broken pronunciation library fails at start, not on the first sentence.
 - The gpu engine no longer offers Japanese and Chinese voices when their pronunciation packages (`misaki[ja]`, `misaki[zh]`) aren't installed (they failed with an error).

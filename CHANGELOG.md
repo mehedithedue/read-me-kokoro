@@ -7,6 +7,7 @@ and this project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- API contract tests (`server/tests/test_contract.py`) that check any running server: lite, gpu, legacy Kokoro-FastAPI, or a VPS with an API key.
 - Shared server app (`server/kokoro_reader/`, FastAPI): one HTTP API in front of two engines, **lite** (ONNX Runtime, CPU) and **gpu** (the official `kokoro` package on PyTorch, CUDA → Apple MPS → CPU). Same routes for both; a fake-engine test suite (`server/tests/`) checks the API contract.
 - `/health` now reports `engine`, `device`, `model_precision`, `model_loaded`, `run_mode` and `version`, so the player can show e.g. "Lite · CPU · Source".
 - mp3 output (`response_format: "mp3"`, OpenAI's default) next to raw PCM, streamed on both engines.
@@ -14,6 +15,7 @@ and this project uses [Semantic Versioning](https://semver.org/).
 - Dependencies pinned in `server/pyproject.toml` + `uv.lock`; the GPU extra pins torch 2.8.0+cu126 (last build with Pascal / GTX 10xx support) and bundles espeak-ng and the spaCy English model, so nothing is installed system-wide.
 
 ### Changed
+- Lite mode downloads the **fp16** model by default (`setup-lite [fp16|int8|fp32]`, `KOKORO_LITE_PRECISION`): on a Ryzen 3600 it is 25% faster than int8 at the same quality (both ~2 dB from fp32; another voice is 5.5 dB). `server/scripts/compare_precision.py` measures speed, RAM and quality, and `--listen` plays them blind.
 - Lite mode now runs on the shared app (`python -m kokoro_reader --engine lite`); `server/lite/kokoro_lite.py` and its requirements file are replaced by it. Commands are unchanged.
 
 ### Fixed

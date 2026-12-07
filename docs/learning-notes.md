@@ -47,6 +47,10 @@ one or two plain sentences each.
 - **Fail before you send 200.** Once a streaming response starts, the status code is already sent. Making the first audio piece *before* answering means errors become a real HTTP 500.
 - **"Unload" on a GPU** frees the model's VRAM (1.9 GB → 0.1 GB here); the leftover is the CUDA context, which lives as long as the process.
 
+- **Quantization depends on the CPU.** int8 only runs faster when the CPU has fast 8-bit math (VNNI); without it, int8 just saves space. Here fp16 (stored at half size, computed in fp32) was the sweet spot. Measure on real hardware instead of assuming.
+- **Contract tests** check the promises an API makes (fields, formats, errors) against whatever server is running, so a new engine or run mode proves itself with one command.
+- **Measuring "sounds the same".** Compare spectrograms after aligning them in time (DTW), and include a yardstick (a different voice) so the number means something.
+
 ## In-browser AI
 
 - **WebGPU vs WebAssembly.** WebGPU lets a web page run math on the graphics card; WebAssembly runs compiled code on the CPU. The in-browser engine tries WebGPU first and falls back to WebAssembly.

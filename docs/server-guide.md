@@ -41,7 +41,7 @@ All commands run from the repository root (`kokoro-reader/`).
 | **Stop everything** | `./server/kokoro.sh stop` |
 | Is it running? | `./server/kokoro.sh status` |
 | Watch the logs | `./server/kokoro.sh logs` (Ctrl+C to quit) |
-| One-time lite install (~270 MB, no sudo) | `./server/kokoro.sh setup-lite` |
+| One-time lite install (~360 MB, no sudo) | `./server/kokoro.sh setup-lite` (or `setup-lite int8` for the smallest, ~270 MB) |
 | One-time venv install | `./server/kokoro.sh setup-venv` (`--cpu` for CPU-only machines) |
 | Check Docker can see the GPU | `./server/scripts/check-gpu.sh` |
 | Test the running server | `./server/scripts/test-tts.sh` (`--play` to hear it) |
@@ -88,17 +88,39 @@ answers the same API as Kokoro-FastAPI (`/health`, `/v1/audio/voices`,
 
 | | lite | venv (GPU) |
 |---|---|---|
-| Disk | **~270 MB** (150 MB packages + 92 MB model + 28 MB voices) | ~6 GB |
-| Needs | `uv` only (espeak-ng is bundled, no sudo) | NVIDIA driver, `uv`, `sudo apt install espeak-ng` |
-| Speed (Ryzen 5 3600) | 3× real time, first audio ~1.2–1.7 s | 17× real time, first audio ~0.3 s |
+| Disk | **~380 MB** (175 MB packages + 177 MB fp16 model + 28 MB voices); ~290 MB with int8 | ~6 GB |
+| Needs | `uv` only (espeak-ng is bundled, no sudo) | NVIDIA driver, `uv`, `sudo apt install espeak-ng` (legacy Kokoro-FastAPI; the new gpu engine bundles it) |
+| Speed (Ryzen 5 3600) | 3.8× real time (fp16), first audio ~1.1 s | 17× real time, first audio ~0.3 s |
 | Memory | ~200 MB ready, ~400 MB speaking, ~140 MB after idle unload | ~850 MB GPU + ~1.7 GB RAM |
 | Voices | 54 | 72 |
 
-How it's small: it runs the **int8 ONNX** export of the same Kokoro-82M
-model (from [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx), MIT)
-with ONNX Runtime instead of PyTorch. `setup-lite` checks both model files
-against fixed SHA-256 checksums. Only `response_format: "pcm"` is supported
-(that's all the extension uses).
+How it's small: it runs an **ONNX** export of the same Kokoro-82M model
+(from [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx), MIT) with
+ONNX Runtime instead of PyTorch. Three precisions; `setup-lite` downloads
+**fp16** unless you name another, and checks every file against a fixed
+SHA-256 checksum:
+
+| `setup-lite …` | Download | Speed (Ryzen 3600) | Peak RAM | Pick it when |
+|---|---|---|---|---|
+| `fp16` (default) | 177 MB | 3.8× | ~785 MB | almost always |
+| `int8` | 92 MB | 3.0× | ~690 MB | disk or RAM is very tight |
+| `fp32` | 326 MB | 3.8× | ~960 MB | you want the exact reference output |
+
+`start lite` uses `KOKORO_LITE_PRECISION` from `server/.env`, else the model
+you downloaded. Details and how to listen to them side by side:
+[benchmarks](benchmarks.md#lite-model-precision-int8-vs-fp16-vs-fp32-ryzen-5-3600-6-threads).
+
+### Check any server against the API (contract tests)
+
+```bash
+cd server
+KOKORO_TEST_URL=http://127.0.0.1:8880 uv run pytest tests/test_contract.py -v
+# protected server (VPS): also set KOKORO_TEST_API_KEY=your-key
+```
+
+13 checks: health, voices, real speech (not silent, not clipping), streaming,
+speed, mp3, errors, CORS, API key. Passed on lite (fp16, int8, fp32), the gpu
+engine (with and without a key) and legacy Kokoro-FastAPI (venv).
 
 ```bash
 ./server/kokoro.sh setup-lite    # one time

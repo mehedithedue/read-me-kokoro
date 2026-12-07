@@ -29,6 +29,28 @@ Median of 5 runs.
 
 Median of 3 runs. Started with `./server/kokoro.sh start venv --cpu`.
 
+## Lite model precision: int8 vs fp16 vs fp32 (Ryzen 5 3600, 6 threads)
+
+`server/scripts/compare_precision.py`: each model in a fresh process; 297 characters × 2 voices.
+
+| Precision | Download | First audio (1 sentence) | Speed | Peak RAM | Difference from fp32 |
+|---|---|---|---|---|---|
+| **fp16** (default) | 177 MB | 1.13 s | **3.8×** | 785 MB | 2.10 dB |
+| int8 | 92 MB | 1.30 s | 3.0× | 686 MB | 2.15 dB |
+| fp32 | 326 MB | 1.08 s | 3.8× | 963 MB | 0 (reference) |
+| *yardstick: fp32, another voice* | | | | | 5.52 dB |
+
+- **Difference from fp32**: average gap between log-mel spectrograms after
+  aligning them in time (DTW). fp32 vs itself is exactly 0 (the model is
+  deterministic); a *different voice* is 5.5 dB, so both smaller models are
+  much closer to fp32 than another voice is.
+- **int8 is slower on this CPU.** The Ryzen 3600 has no fast 8-bit
+  instructions (AVX-512 VNNI), so int8 weights only save disk and RAM. On CPUs
+  that have them (recent Intel, AMD Zen 4+) int8 may win; run the script to check.
+- **Default fp16:** as fast as fp32, half the download, quality on par with int8.
+  Pick int8 for the smallest disk/RAM: `./server/kokoro.sh setup-lite int8`.
+- Hear it yourself (blind, random order): `cd server && .lite/venv/bin/python scripts/compare_precision.py --listen`
+
 ## Lite server (int8 ONNX, CPU): same Ryzen 5 3600
 
 | Text | Time to first audio | Total time | Audio length | RTF | Speed vs real time |
@@ -38,6 +60,7 @@ Median of 3 runs. Started with `./server/kokoro.sh start venv --cpu`.
 
 Median of 3 runs. Started with `./server/kokoro.sh start lite` (6 threads).
 Same speed as the full CPU server at **~270 MB on disk instead of ~6 GB**.
+(Measured with int8 before fp16 became the default: fp16 is ~25% faster, see above.)
 
 | Lite memory | RAM |
 |---|---|

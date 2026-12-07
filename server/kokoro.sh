@@ -2,12 +2,12 @@
 # kokoro.sh — one on/off switch for the local Kokoro TTS server.
 #
 # Three ways to run a server with the same API on http://127.0.0.1:8880:
-#   lite    small CPU server (ONNX, ~270 MB in total, no sudo)  <- start here
+#   lite    small CPU server (ONNX, ~360 MB in total, no sudo)  <- start here
 #   venv    Kokoro-FastAPI in a Python virtualenv, NVIDIA GPU (~6 GB)
 #   docker  Kokoro-FastAPI image via Docker Compose
 #
 # Usage:
-#   ./server/kokoro.sh setup-lite              one-time install for lite mode
+#   ./server/kokoro.sh setup-lite [fp16|int8|fp32]   one-time install for lite mode
 #   ./server/kokoro.sh setup-venv [--cpu]      one-time install for venv mode
 #   ./server/kokoro.sh start [lite|venv|docker] [--cpu]   default: KOKORO_MODE in .env
 #   ./server/kokoro.sh stop                    stops EVERYTHING, frees GPU + port
@@ -43,10 +43,25 @@ LITE_DIR="$SERVER_DIR/.lite"
 LITE_PID_FILE="$RUN_DIR/kokoro-lite.pid"
 LITE_LOG_FILE="$RUN_DIR/kokoro-lite.log"
 LITE_MODEL_URL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
-LITE_FILES=(
-  "kokoro-v1.0.int8.onnx 6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb"
-  "voices-v1.0.bin bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
+# The release publishes no checksums; these were recorded on first download
+# and protect every later download. Precision comparison: docs/benchmarks.md.
+declare -A LITE_MODELS=(
+  [fp16]="kokoro-v1.0.fp16.onnx c1610a859f3bdea01107e73e50100685af38fff88f5cd8e5c56df109ec880204"
+  [int8]="kokoro-v1.0.int8.onnx 6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb"
+  [fp32]="kokoro-v1.0.onnx 7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"
 )
+LITE_VOICES="voices-v1.0.bin bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
+
+# Precision to run: KOKORO_LITE_PRECISION from .env, else the first one
+# downloaded (fp16 is the default download: as fast as fp32, half the size).
+lite_precision() {
+  local p=${KOKORO_LITE_PRECISION:-}
+  if [[ -n $p ]]; then echo "$p"; return; fi
+  for p in fp16 int8 fp32; do
+    [[ -f "$LITE_DIR/models/${LITE_MODELS[$p]%% *}" ]] && { echo "$p"; return; }
+  done
+  echo fp16
+}
 
 COMPOSE_GPU="$SERVER_DIR/docker-compose.gpu.yml"
 COMPOSE_CPU="$SERVER_DIR/docker-compose.cpu.yml"
@@ -147,6 +162,8 @@ cmd_setup_venv() {
 
 # ---------------------------------------------------------------- setup-lite
 cmd_setup_lite() {
+  local precision=${1:-${KOKORO_LITE_PRECISION:-fp16}}
+  [[ -n ${LITE_MODELS[$precision]:-} ]] || die "unknown precision '$precision' (use fp16, int8 or fp32)"
   command -v uv >/dev/null || die "uv is required: curl -LsSf https://astral.sh/uv/install.sh | sh"
   mkdir -p "$LITE_DIR/models"
 
@@ -157,7 +174,7 @@ cmd_setup_lite() {
     uv sync -q --frozen --no-dev --extra lite --python 3.12)
 
   local entry name sum file
-  for entry in "${LITE_FILES[@]}"; do
+  for entry in "${LITE_MODELS[$precision]}" "$LITE_VOICES"; do
     read -r name sum <<<"$entry"
     file="$LITE_DIR/models/$name"
     if [[ -f "$file" ]] && echo "$sum  $file" | sha256sum -c --status; then
@@ -168,7 +185,7 @@ cmd_setup_lite() {
     echo "$sum  $file.part" | sha256sum -c --status || { rm -f "$file.part"; die "$name: checksum mismatch, download again"; }
     mv "$file.part" "$file"
   done
-  ok "lite ready ($(du -sh "$LITE_DIR" | cut -f1)). Start it: $0 start lite"
+  ok "lite ready: $precision model ($(du -sh "$LITE_DIR" | cut -f1) in total). Start it: $0 start lite"
 }
 
 # --------------------------------------------------------------------- start
@@ -217,14 +234,15 @@ lite_rss() {
 }
 
 start_lite() {
-  [[ -x "$LITE_DIR/venv/bin/python" && -f "$LITE_DIR/models/voices-v1.0.bin" ]] ||
-    die "lite mode not installed. Run: $0 setup-lite"
+  local precision; precision=$(lite_precision)
+  [[ -x "$LITE_DIR/venv/bin/python" && -f "$LITE_DIR/models/${LITE_MODELS[$precision]%% *}" ]] ||
+    die "lite mode ($precision) not installed. Run: $0 setup-lite $precision"
   mkdir -p "$RUN_DIR"
-  info "Starting lite server (CPU), log: $LITE_LOG_FILE"
+  info "Starting lite server (CPU, $precision model), log: $LITE_LOG_FILE"
   # Same reasons as venv mode: own process group for a clean stop.
   (
     export KOKORO_PORT="$PORT" PYTHONUNBUFFERED=1
-    exec setsid "$LITE_DIR/venv/bin/python" -m kokoro_reader --engine lite --port "$PORT" --models-dir "$LITE_DIR/models"
+    exec setsid "$LITE_DIR/venv/bin/python" -m kokoro_reader --engine lite --precision "$precision" --port "$PORT" --models-dir "$LITE_DIR/models"
   ) >"$LITE_LOG_FILE" 2>&1 </dev/null &
   echo $! > "$LITE_PID_FILE"
 }
@@ -332,7 +350,7 @@ cmd_logs() {
 
 case "${1:-}" in
   setup-venv) shift; cmd_setup_venv "$@" ;;
-  setup-lite) cmd_setup_lite ;;
+  setup-lite) shift; cmd_setup_lite "$@" ;;
   start)      shift; cmd_start "$@" ;;
   stop)       cmd_stop ;;
   status)     cmd_status ;;

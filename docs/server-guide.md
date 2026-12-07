@@ -17,7 +17,8 @@ model (by hexgrad) in an OpenAI-compatible HTTP API.
 
 `server/kokoro_reader/` is the server both engines share, and the
 `kokoro-reader` command (repo root; `kokoro-reader.cmd` on Windows) installs
-and runs it. The **gpu** engine (NVIDIA or Apple GPU, ~6 GB, no sudo):
+and runs it. Both engines are the same ONNX Runtime engine: **lite** on the
+CPU, **gpu** on an NVIDIA card (~2.9 GB, no sudo, no PyTorch):
 
 ```bash
 ./kokoro-reader setup --engine gpu    # one time
@@ -80,22 +81,23 @@ automatically (that one sentence takes ~2 s instead of ~0.3 s). Set it to
 
 ## Lite mode: the small CPU server
 
-For laptops without an NVIDIA GPU, or when you don't want 6 GB of PyTorch
-and CUDA. `server/kokoro_reader/` (engine `lite`) is a small Python server that
+For laptops without an NVIDIA GPU, or when you don't want the ~2.9 GB of
+CUDA libraries. `server/kokoro_reader/` (engine `lite`) is a small Python server that
 answers the same API as Kokoro-FastAPI (`/health`, `/v1/audio/voices`,
 `/v1/audio/speech` with streamed PCM), so the extension works unchanged.
 
-| | lite | venv (GPU) |
+| | lite | gpu |
 |---|---|---|
-| Disk | **~380 MB** (175 MB packages + 177 MB fp16 model + 28 MB voices); ~290 MB with int8 | ~6 GB |
-| Needs | `uv` only (espeak-ng is bundled, no sudo) | NVIDIA driver, `uv`, `sudo apt install espeak-ng` (legacy Kokoro-FastAPI; the new gpu engine bundles it) |
-| Speed (Ryzen 5 3600) | 3.8× real time (fp16), first audio ~1.1 s | 17× real time, first audio ~0.3 s |
-| Memory | ~200 MB ready, ~400 MB speaking, ~140 MB after idle unload | ~850 MB GPU + ~1.7 GB RAM |
-| Voices | 54 | 72 |
+| Disk | **~400 MB** (packages + 177 MB fp16 model + 28 MB voices) | ~2.9 GB packages (CUDA libraries) + 353 MB fp32 model |
+| Needs | `uv` only (espeak-ng is bundled, no sudo) | NVIDIA driver 535+, `uv` |
+| Speed (Ryzen 5 3600 / GTX 1060) | 4–5× real time (fp16), first audio ~1 s | 14× real time, first audio ~0.4 s |
+| Memory | ~200 MB ready, ~400 MB speaking, ~140 MB after idle unload | ~1.4 GB GPU + ~1.2 GB RAM |
+| English pronunciation | espeak-ng | misaki + spaCy (better) |
+| Voices | 54 | 54 |
 
 How it's small: it runs an **ONNX** export of the same Kokoro-82M model
-(from [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx), MIT) with
-ONNX Runtime instead of PyTorch. Three precisions; `setup-lite` downloads
+(files from [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx), MIT) with
+ONNX Runtime; our own small engine (`engines/onnx.py`) turns phonemes into tokens and runs it. Three precisions; `setup-lite` downloads
 **fp16** unless you name another, and checks every file against a fixed
 SHA-256 checksum:
 
@@ -154,7 +156,7 @@ can't tell them apart; the player shows `Source` or `Docker` after the engine.
 |---|---|---|---|
 | Start | `./kokoro-reader start` | `./kokoro-reader start --docker` | `./server/kokoro.sh start venv` |
 | Needs | `uv` | Docker (+ NVIDIA Container Toolkit for gpu) | `uv`, `git`, `sudo apt install espeak-ng` |
-| Disk (lite / gpu) | ~380 MB / ~6.4 GB | 446 MB image / ~6.5 GB image | 6.3 GB |
+| Disk (lite / gpu) | ~400 MB / ~3.2 GB | 538 MB image / 5.2 GB image | 6.3 GB |
 | Isolation | runs as your user | non-root, read-only container | runs as your user |
 | Best for | daily use | servers, people who use Docker anyway | old setups (Kokoro-FastAPI) |
 
@@ -190,8 +192,8 @@ install the proprietary NVIDIA driver first (Ubuntu: *Software & Updates →
 Additional Drivers*; the Pop!_OS NVIDIA ISO already includes it).
 
 Supported GPUs: GTX 900 series through RTX 40 series (Maxwell → Ada), using
-PyTorch 2.8 built for CUDA 12.6. Kokoro uses about 0.8 GB of GPU memory when
-idle and up to ~2 GB on long text, so a 4 GB card is enough. No GPU? Use the
+ONNX Runtime with CUDA 12.6 and cuDNN 9.10 (pinned, tested on Pascal). Kokoro
+uses about 1.4 GB of GPU memory while loaded, so a 4 GB card is enough. No GPU? Use the
 lite engine.
 
 ### 2. Install uv
@@ -273,6 +275,15 @@ For the **gpu** image, Docker needs the NVIDIA Container Toolkit:
 
 ---
 
+## Free all the space
+
+```bash
+./kokoro-reader uninstall      # lists models, engines, Docker images + volume, asks, removes
+uv cache clean                 # optional: uv's download cache
+```
+
+The repo folder and the Chrome extension stay; remove those by hand.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -301,8 +312,8 @@ For the **gpu** image, Docker needs the NVIDIA Container Toolkit:
 ### Design decisions
 
 - **Pinned v0.10.0, not `:latest`.** Upgrades happen on purpose, not by accident.
-- **CUDA 12.6 build of PyTorch 2.8.** Newer CUDA 12.8+ builds dropped the
-  Pascal (GTX 10xx) GPUs; 12.6 still supports GTX 900 → RTX 40.
+- **CUDA 12.6 libraries** (legacy mode via PyTorch 2.8; the gpu engine via pinned
+  `nvidia-*-cu12` wheels for ONNX Runtime) still support Pascal (GTX 10xx).
 - **Localhost only.** The server has no password by default and accepts
   requests from any website (CORS `*`), so it must not be reachable from the
   network. Remote access comes later, behind HTTPS and an API key.

@@ -54,9 +54,9 @@ The extension always works the same way. Only **where the voice model runs** cha
 
 | | **In browser** | **Lite** | **GPU** |
 |---|---|---|---|
-| Install | nothing | ~380 MB, no sudo | ~6 GB, no sudo |
-| Runs on | Chrome (WebGPU or CPU) | any processor | NVIDIA GPU or Apple Silicon |
-| First word after Play | ~4–7 s | ~1 s | **0.3 s** |
+| Install | nothing | ~400 MB, no sudo | ~2.9 GB, no sudo, no PyTorch |
+| Runs on | Chrome (WebGPU or CPU) | any processor | NVIDIA GPU |
+| First word after Play | ~4–7 s | ~1 s | **0.4 s** |
 | Best for | locked-down or shared computers | most laptops, small servers | the fastest experience |
 | Player shows | <img src="docs/screenshots/player-browser.png" width="220" alt="Browser · CPU (WASM)"> | <img src="docs/screenshots/player-lite.png" width="220" alt="Lite · CPU · Source"> | <img src="docs/screenshots/player-gpu.png" width="220" alt="GPU · CUDA · Source"> |
 
@@ -118,13 +118,14 @@ Machine
 
 GPU
 ✔ NVIDIA GeForce GTX 1060 6GB, 6 GB, driver 580.196.07, compute 6.1
-▸ Pascal GPU: the gpu engine uses PyTorch 2.8 + CUDA 12.6, the last build that supports it
+▸ Pascal GPU: the gpu engine uses the fp32 model (Pascal is slow at fp16)
 
 Engines
-✔ lite: installed, models: fp16, int8, fp32
+✔ lite: installed, models: fp16, fp32
 ✔   fp16 model files: checksums OK
-✔ gpu: installed, PyTorch 2.8.0+cu126, device CUDA ← best for this machine
-✔   model files: checksums OK
+✔   fp32 model files: checksums OK
+✔ gpu: installed, ONNX Runtime runs on CUDAExecutionProvider ← best for this machine
+✔   fp32 model files: checksums OK
 
 Server
 ▸ Not running (port 8880 is free)
@@ -153,7 +154,7 @@ flowchart LR
         O["Offscreen page<br/>picks the engine,<br/>plays the audio"]
         W["In-browser engine<br/>kokoro-js · WebGPU / WASM"]
     end
-    S["Local server :8880<br/>GPU engine (PyTorch)<br/>or Lite engine (ONNX)"]
+    S["Local server :8880<br/>ONNX Runtime: GPU engine (CUDA)<br/>or Lite engine (CPU)"]
     P -- "sentences" --> B --> O
     O -- "Auto / Local server" --> S
     O -- "Auto, server off / In browser" --> W
@@ -174,8 +175,8 @@ Development PC: Ryzen 5 3600, GTX 1060 6 GB. Full results: [docs/benchmarks.md](
 
 | Engine | First audio (one sentence) | Speed vs real time | Memory while loaded |
 |---|---|---|---|
-| GPU (CUDA) | **0.3 s** | **17–21×** | ~2 GB GPU + 1.6 GB RAM |
-| Lite (fp16, CPU) | 1.1 s | 3.8× | ~350–800 MB |
+| GPU (ONNX Runtime, CUDA) | **0.4 s** | **14×** | ~1.4 GB GPU + 1.2 GB RAM |
+| Lite (ONNX Runtime, CPU, fp16) | ~1 s | 4–5× | ~350–800 MB |
 | In browser, WebGPU | ~4 s | 4.9× | ~1.5 GB in Chrome |
 | In browser, WASM | ~7 s | 1.4× | ~1.5 GB in Chrome |
 
@@ -214,12 +215,15 @@ Lite engine also speaks Spanish, French, Hindi, Italian and Portuguese, plus
 Japanese and Mandarin Chinese with simpler (less natural) pronunciation.
 Bangla isn't supported by Kokoro; see [engines.md](docs/engines.md#questions-people-ask).
 
-**Why is the GPU install so big?** It uses PyTorch, which bundles NVIDIA's
-CUDA libraries (~6 GB). Lite and In-browser don't use PyTorch at all. A
-smaller GPU engine is planned ([roadmap](docs/roadmap.md)).
+**Does it need PyTorch?** No. Every engine uses ONNX Runtime, which only
+*runs* models. The GPU install is ~2.9 GB (mostly NVIDIA's CUDA libraries),
+less than half of what PyTorch needed.
+
+**How do I remove everything?** `./kokoro-reader uninstall`: models, engines
+and Docker images, after showing what it will delete.
 
 **Docker?** `./kokoro-reader start --docker` builds and runs our own images
-(Lite 446 MB, GPU 10.4 GB): non-root, read-only, port on 127.0.0.1 only.
+(Lite 538 MB, GPU 5.2 GB): non-root, read-only, port on 127.0.0.1 only.
 
 ## How it compares
 
@@ -239,7 +243,7 @@ Ideas borrowed (re-implemented, not copied) from
 
 ## Roadmap
 
-Next up: a smaller GPU engine without PyTorch, smarter reading of tables, code
+Next up: smarter reading of tables, code
 and numbers, a side-panel reader, an options page for a remote server, and a
 Bangla engine. Full list: [docs/roadmap.md](docs/roadmap.md).
 
@@ -284,10 +288,11 @@ After changing extension code, click ↻ on the extension in `chrome://extension
 
 ## Credits
 
-- [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by **hexgrad**, the voice model (Apache 2.0), and the [kokoro](https://github.com/hexgrad/kokoro) and [misaki](https://github.com/hexgrad/misaki) packages the GPU engine runs
-- [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) by **thewh1teagle** (MIT), the Lite engine's model runner and ONNX files
+- [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by **hexgrad**, the voice model (Apache 2.0), and its reference code [kokoro](https://github.com/hexgrad/kokoro)
+- [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) by **thewh1teagle** (MIT): the ONNX model files, and the idea for running Kokoro on ONNX Runtime
+- [misaki](https://github.com/hexgrad/misaki) by **hexgrad** (Apache 2.0): pronunciation (text → phonemes), with [spaCy](https://spacy.io/) (MIT)
 - [kokoro-js](https://www.npmjs.com/package/kokoro-js) by **Xenova** and [Transformers.js](https://github.com/huggingface/transformers.js) by **Hugging Face** (Apache 2.0), the in-browser engine
-- [ONNX Runtime](https://onnxruntime.ai/) by **Microsoft** (MIT) and [PyTorch](https://pytorch.org/)
+- [ONNX Runtime](https://onnxruntime.ai/) by **Microsoft** (MIT)
 - [espeak-ng](https://github.com/espeak-ng/espeak-ng) for pronunciation (GPL-3.0; bundled, see `extension/vendor/README.md`)
 - [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) by **remsky**, the server this project started on (still available as the legacy mode)
 

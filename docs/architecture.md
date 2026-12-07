@@ -72,8 +72,8 @@ flowchart LR
     subgraph SRV["python -m kokoro_reader (one process)"]
       APP["app.py (FastAPI)<br/>/health · /v1/audio/voices · /v1/audio/speech<br/>API key · CORS · idle unload"]
       ENG{{"Engine interface<br/>load · unload · voices · synthesize"}}
-      GPU["engines/gpu.py<br/>kokoro + PyTorch<br/>CUDA / MPS / CPU"]
-      LITE["engines/lite.py<br/>kokoro-onnx + ONNX Runtime<br/>CPU, fp16/int8/fp32"]
+      GPU["gpu = engines/onnx.py on CUDA<br/>ONNX Runtime + NVIDIA libs<br/>fp32 · misaki English"]
+      LITE["lite = engines/onnx.py on CPU<br/>ONNX Runtime<br/>fp16/int8/fp32 · espeak-ng"]
       APP --> ENG
       ENG --> GPU
       ENG --> LITE
@@ -85,7 +85,7 @@ flowchart LR
   end
 
   SE -->|"POST /v1/audio/speech → raw PCM stream"| APP
-  NET["Hugging Face · GitHub releases<br/>(model files, first use only, SHA-256 checked)"]
+  NET["GitHub release (server model) · Hugging Face (browser model)<br/>first use only, SHA-256 checked"]
   NET -. download .-> DATA
   NET -. download, cached by Chrome .-> WK
 ```
@@ -98,8 +98,8 @@ highlighting and backpressure, whatever engine answered.
 
 | Engine | Where | Library | Model file | Why it exists |
 |---|---|---|---|---|
-| GPU | local server | PyTorch (`kokoro`, `misaki`) | `kokoro-v1_0.pth` 327 MB | fastest; best English pronunciation |
-| Lite | local server | ONNX Runtime (`kokoro-onnx`) | `kokoro-v1.0.fp16.onnx` 177 MB | any CPU, ~380 MB install |
+| GPU | local server | ONNX Runtime CUDA + misaki | `kokoro-v1.0.onnx` (fp32) 325 MB | fastest; best English pronunciation; ~2.9 GB install, no PyTorch |
+| Lite | local server | ONNX Runtime CPU + espeak-ng | `kokoro-v1.0.fp16.onnx` 177 MB | any CPU, ~400 MB install |
 | In-browser | Chrome | ONNX Runtime Web (`kokoro-js`) | `model.onnx` (fp32) 325 MB | nothing to install |
 
 The plain-English comparison is in [engines.md](engines.md).
@@ -945,7 +945,7 @@ Good candidates for the VPS phase.
 | **Phoneme** | A sound symbol, for example "th" in "the" → `ð` |
 | **G2P** | Grapheme-to-phoneme: turning spelling into phonemes (misaki, espeak-ng) |
 | **Token** | A number that stands for one phoneme symbol; the model reads tokens |
-| **Tensor** | A multi-dimensional array of numbers; what PyTorch computes with |
+| **Tensor** | A multi-dimensional array of numbers; what ONNX Runtime and PyTorch compute with |
 | **CUDA** | NVIDIA's platform for running general code on the GPU |
 | **Kernel (GPU)** | A small program that runs on the GPU, like a matrix multiply |
 | **Compute capability / `sm_XY`** | A GPU generation's feature level; GTX 1060 = 6.1 |
@@ -981,23 +981,37 @@ nothing more:
 Everything else (HTTP, formats, security, idle timers) lives in the app, so a
 new engine can't get any of it wrong.
 
-**GPU engine** (`engines/gpu.py`). `KModel` + `KPipeline` from the official
-`kokoro` package. Device: CUDA if PyTorch sees an NVIDIA GPU, else Apple MPS,
-else CPU. One `KPipeline` per language letter, all sharing one model. On load
-it synthesizes "Ready." once, so the first real sentence doesn't pay for
-building the English pipeline (2.5 s → 0.3 s). Voice files are passed as
-paths, so it never contacts Hugging Face at runtime. `voices()` hides
-Japanese/Chinese unless `misaki[ja]`/`misaki[zh]` really import.
-PyTorch is pinned to **2.8.0 + CUDA 12.6**: the last build with kernels for
-Pascal GPUs (GTX 10xx, compute 6.x).
+**One engine, two devices** (`engines/onnx.py`). `lite` and `gpu` are the
+same `OnnxEngine`; only the ONNX Runtime *execution provider* and the model
+precision differ. No PyTorch: running a model only needs a runtime.
 
-**Lite engine** (`engines/lite.py`). `kokoro-onnx` on an ONNX Runtime CPU
-session: `intra_op_num_threads` = half the cores (all cores measured slower:
-the model is memory-bound), memory arena on (off was 25% slower). Its
-`create_stream` is an async generator; the engine drives it on a private
-event loop so the app sees a plain generator. Pronunciation comes from
-espeak-ng, bundled by `espeakng-loader`. Three precisions; fp16 is default
-because int8 is *slower* on CPUs without VNNI ([benchmarks](benchmarks.md)).
+```mermaid
+flowchart LR
+  T["text"] --> G{"g2p.py"}
+  G -- "English + spaCy installed (gpu)" --> M["misaki: dictionary + part of speech<br/>(espeak-ng for unknown words)"]
+  G -- "otherwise" --> E["espeak-ng (bundled)<br/>mapped to Kokoro's symbols"]
+  M --> P["phonemes"]
+  E --> P
+  P --> S["split: one sentence per piece,<br/>long ones cut at commas (≤510 tokens)"]
+  S --> K["tokenize (vocab.json, 114 symbols)"]
+  K --> R["session.run(input_ids, style = voice[len], speed)"]
+  R --> A["float32 audio, 24 kHz"]
+```
+
+| | lite | gpu |
+|---|---|---|
+| Provider | `CPUExecutionProvider`, threads = half the cores (all cores was slower: memory-bound) | `CUDAExecutionProvider`; startup **fails** if CUDA isn't really used (no silent CPU fallback) |
+| Model | fp16 (default), int8, fp32 | fp32 (Pascal is very slow at fp16) |
+| Tuning | memory arena on (off was 25% slower) | `cudnn_conv_algo_search=DEFAULT` (1.7× faster than HEURISTIC), `arena_extend_strategy=kSameAsRequested` (GPU memory 3.2 → 1.5 GB) |
+| CUDA libraries | | pip `nvidia-*-cu12` wheels (CUDA 12.6, cuDNN 9.10), loaded by `onnxruntime.preload_dlls()` |
+| English pronunciation | espeak-ng | misaki + spaCy `en_core_web_sm` |
+
+Splitting at sentence ends makes the first audio of a paragraph arrive after
+one sentence (0.33 s on the GPU), not after the whole paragraph. On load the
+engine speaks "Ready." once, so the first real sentence is fast and a broken
+pronunciation library fails at start, not mid-article. `lite` and `gpu`
+declare a uv *conflict*: `onnxruntime` and `onnxruntime-gpu` install into the
+same folder, so they are never installed together.
 
 ## 10. The shared server app
 
@@ -1087,7 +1101,7 @@ flowchart TD
   `poll()`. A crashed child stays a zombie until reaped, and `kill(pid, 0)`
   would wrongly say it's alive.
 - `doctor` checks Python, uv, disk, GPU/driver/compute capability, both
-  engines (PyTorch sees CUDA, model checksums), Docker + NVIDIA toolkit and
+  engines (ONNX Runtime really runs on CUDA, model checksums), Docker + NVIDIA toolkit and
   the port, with one fix per problem.
 - `server/kokoro.sh` is now a thin wrapper around it (plus the legacy venv mode).
 
@@ -1102,17 +1116,18 @@ flowchart TD
 | Windows | `%LOCALAPPDATA%\kokoro-reader` |
 | Docker / custom | `KOKORO_DATA_DIR` |
 
-- **Manifest**: every file both engines need, with size and SHA-256. GPU
-  files are pinned to one Hugging Face commit; lite files to one GitHub
-  release. Regenerate with `server/scripts/make_manifest.py`.
+- **Manifest**: the ONNX model in three precisions + the voices file, with
+  size and SHA-256, pinned to one GitHub release; both engines use it
+  (`models/onnx/`). Regenerate with `server/scripts/make_manifest.py`.
 - **Download**: into `name.<pid>.part`, retried 5×, then size + SHA-256 are
   checked before the rename, so a broken download is never used.
-- **Reuse**: files from before v2 (`server/.lite/models`, moved) or the
-  Hugging Face cache (copied, since other tools share it) are used instead of
-  downloading again.
+- **Reuse**: files from earlier versions (`models/lite/`, `server/.lite/models`)
+  are moved instead of downloaded again.
 - **Cheap vs full check**: starting checks sizes only (instant);
   `doctor` re-hashes everything.
-- `kokoro-reader cache` shows sizes; `cache clear` deletes (asks first).
+- `kokoro-reader cache` shows sizes; `cache clear` deletes (asks first);
+  `kokoro-reader uninstall` removes models, both engines and the Docker
+  images and volume.
 
 ## 13. The in-browser engine
 

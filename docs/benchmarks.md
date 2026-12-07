@@ -29,6 +29,26 @@ Median of 5 runs.
 
 Median of 3 runs. Started with `./server/kokoro.sh start venv --cpu`.
 
+## GPU without PyTorch: ONNX Runtime CUDA
+
+Same GTX 1060, same texts and voice (`af_heart`). Measured in-process
+(`bench_engines.py`, outside the repo) and over HTTP (`server/scripts/benchmark.py`).
+
+| | PyTorch 2.8 (old gpu engine) | ONNX Runtime 1.23 CUDA, HEURISTIC | **ONNX Runtime CUDA, DEFAULT (new gpu engine)** |
+|---|---|---|---|
+| Runs on | CUDA | CUDAExecutionProvider | CUDAExecutionProvider (checked, never falls back silently) |
+| First audio, sentence | 294 ms | 723 ms | **423 ms** (HTTP: 408 ms) |
+| Speed, sentence / paragraph | 19× / 21× | 7× / 11× | **12× / 14×** (HTTP: 14× / 14×) |
+| GPU memory (process) | 1,952 MB | 3,170 MB | **1,506 MB** |
+| RAM | 1,651 MB | 1,322 MB | **1,215 MB** |
+| Install | 6.1 GB | | **2.9 GB** |
+| Load time | 9.7 s | 1.8 s | 2.4 s |
+
+What made the difference: `cudnn_conv_algo_search=DEFAULT` (cuDNN picks a
+kernel per input shape instead of a quick guess) and
+`arena_extend_strategy=kSameAsRequested` (the memory pool grows only as much
+as needed instead of doubling). fp32 model: Pascal cards are very slow at fp16.
+
 ## Lite model precision: int8 vs fp16 vs fp32 (Ryzen 5 3600, 6 threads)
 
 `server/scripts/compare_precision.py`: each model in a fresh process; 297 characters × 2 voices.

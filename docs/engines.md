@@ -11,7 +11,7 @@ each one in plain English: what it is, why it exists, and who it's for.
 |---|---|---|
 | I can't (or don't want to) install anything | **In browser** | Works inside Chrome. Nothing to install. |
 | Normal laptop, no gaming graphics card | **Lite** | Small download, runs on any processor, faster than in-browser. |
-| I have an NVIDIA graphics card (or a Mac with Apple Silicon) | **GPU** | Fastest: starts speaking in a third of a second. |
+| I have an NVIDIA graphics card | **GPU** | Fastest: starts speaking in under half a second. |
 | I use Docker for everything | **Docker** (Lite or GPU) | Same engines in a container, nothing installed on the computer itself. |
 | One server for my laptop, phone browser and work PC | **VPS / home server** | Run Lite on one machine, protect it with an API key, point every browser to it. |
 
@@ -29,18 +29,24 @@ or **Browser · WebGPU / CPU (WASM)**.
 
 ### 1. GPU engine: the fast one
 
-**What it is.** A small program (a "server") on your computer runs the
-original Kokoro model with **PyTorch**, the library most AI research uses.
-It runs on your graphics card (NVIDIA, with CUDA) or on Apple Silicon (Metal).
+**What it is.** A small program (a "server") on your computer runs the Kokoro
+model with **ONNX Runtime** on your NVIDIA graphics card (CUDA). It's the
+same engine as Lite, just pointed at the graphics card instead of the processor.
 
 **Why we need it.** Graphics cards do the model's math many times faster than
-a normal processor. Reading starts almost instantly and never has to wait.
+a normal processor. Reading starts almost at once and never has to wait.
 
-**Good:** fastest (about 17–21× faster than real time on an old GTX 1060), the
-best pronunciation (it uses a smart English dictionary called *misaki*), 41 voices.
+**Good:** fast (about 14× faster than real time, first word in ~0.4 s, even on
+an old GTX 1060), the best English pronunciation (it uses a smart English
+dictionary called *misaki*), all 54 voices, ~1.4 GB of graphics memory.
 
-**Not so good:** big install (~6 GB, mostly NVIDIA's CUDA libraries), uses
-~2 GB of graphics memory while loaded (freed after 5 idle minutes).
+**Not so good:** bigger install (~2.9 GB, mostly NVIDIA's CUDA libraries),
+NVIDIA cards only.
+
+**No PyTorch.** Earlier versions used PyTorch, which is like downloading a
+whole *car factory* when you only want to *drive the car*: 6.1 GB. Running a
+model only needs a *runtime*, so the GPU engine now uses ONNX Runtime and the
+install shrank by more than half.
 
 ```bash
 ./kokoro-reader setup --engine gpu
@@ -49,15 +55,15 @@ best pronunciation (it uses a smart English dictionary called *misaki*), 41 voic
 
 ### 2. Lite engine: the small one
 
-**What it is.** The same server, but it runs a converted copy of the model
-with **ONNX Runtime**, a small and fast library for running AI models on a
-normal processor (CPU). No graphics card and no PyTorch needed.
+**What it is.** The same server, running the model with **ONNX Runtime**, a
+small and fast library for running AI models, on a normal processor (CPU).
+No graphics card needed.
 
 **Why we need it.** Most people don't have a gaming graphics card. A 6 GB
 install just to hear text read aloud is too much. Lite is the "works
 everywhere" option: old laptops, office PCs, a small cloud server.
 
-**Good:** small (~380 MB in total), works on any computer, ~3.8× faster than
+**Good:** small (~400 MB in total), works on any computer, 4–5× faster than
 real time on a 6-core processor, all 54 voices, uses ~350–800 MB of memory.
 
 **Not so good:** slower than the GPU engine (about 1 second before the first
@@ -127,13 +133,14 @@ Measured on the development PC (Ryzen 5 3600, GTX 1060 6 GB, 32 GB RAM).
 
 | | GPU | Lite (fp16) | In browser: WebGPU | In browser: WASM |
 |---|---|---|---|---|
-| Install | ~6 GB | ~380 MB | nothing | nothing |
-| First-use download | 355 MB | 206 MB | 325 MB | 325 MB |
-| First word after you press play | **0.3 s** | 1.1 s | ~4 s | ~7 s |
-| Speed vs real time | **17–21×** | 3.8× | 4.9× | 1.4× |
-| Memory while loaded | ~1.6 GB RAM + ~2 GB GPU | ~350–800 MB | ~1.5 GB (Chrome) | ~1.5 GB (Chrome) |
-| Voices | 41 | 54 | 28 (English) | 28 (English) |
-| Needs | NVIDIA GPU or Apple Silicon | any computer | WebGPU-capable Chrome | any Chrome |
+| Install | ~2.9 GB | ~400 MB | nothing | nothing |
+| First-use download | 353 MB | 206 MB | 325 MB | 325 MB |
+| First word after you press play | **0.4 s** | ~1 s | ~4 s | ~7 s |
+| Speed vs real time | **14×** | 4–5× | 4.9× | 1.4× |
+| Memory while loaded | ~1.2 GB RAM + ~1.4 GB GPU | ~350–800 MB | ~1.5 GB (Chrome) | ~1.5 GB (Chrome) |
+| Voices | 54 | 54 | 28 (English) | 28 (English) |
+| English pronunciation | misaki (best) | espeak-ng | espeak-ng | espeak-ng |
+| Needs | NVIDIA GPU | any computer | WebGPU-capable Chrome | any Chrome |
 
 All engines free their memory after a few idle minutes and load again
 (1–2 seconds) when you press play.
@@ -149,18 +156,19 @@ the extension doesn't care which one is answering.
 
 ## Questions people ask
 
-**Why does the GPU engine need PyTorch? Isn't that huge?**
-Yes. PyTorch is like a whole *car factory* when we only want to *drive the
-car*. It's there because the official Kokoro code is written in PyTorch and
-because PyTorch ships NVIDIA's CUDA libraries (most of its ~6 GB). Only the
-GPU engine uses it; **Lite and In-browser never download it.** A smaller GPU
-engine (ONNX Runtime on CUDA, ~1.5–2 GB) is the first item on the
-[roadmap](roadmap.md); the pronunciation helper *misaki* already works
-without PyTorch.
+**Does any engine need PyTorch?**
+No. PyTorch is a framework for *training* models: a whole car factory when we
+only want to drive the car. Lite and GPU both use ONNX Runtime (a runtime is
+all you need to *run* a model); the in-browser engine uses ONNX Runtime Web.
+Dropping PyTorch cut the GPU install from 6.1 GB to 2.9 GB.
 
 **How big are the Docker images?**
-Lite: **446 MB**. GPU: **10.4 GB** (PyTorch + CUDA again). Both download the
+Lite: **538 MB**. GPU: **5.2 GB** (the CUDA libraries). Both download the
 model once into a Docker volume.
+
+**How do I free all the space?**
+`./kokoro-reader uninstall` removes the models, both engines and the Docker
+images (it lists everything and asks first).
 
 **Can it read Bangla (Bengali)?**
 Not well. Kokoro was trained on 8 languages (English, Spanish, French, Hindi,

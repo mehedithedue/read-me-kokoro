@@ -66,6 +66,10 @@ one or two plain sentences each.
 
 - **Run the car, don't download the factory.** For inference you only need a runtime (ONNX Runtime) and the model; a training framework like PyTorch brings gigabytes you never use.
 
+- **Execution providers.** ONNX Runtime runs the same model file on different hardware by swapping the *provider* (CPU, CUDA, …). Always check which provider a session really got: it falls back to the CPU silently.
+- **Tuning beats hardware.** One cuDNN setting (`DEFAULT` instead of `HEURISTIC` algorithm search) made the GPU engine 1.7× faster and halved its memory.
+- **Same folder, two packages.** `onnxruntime` and `onnxruntime-gpu` both install a folder called `onnxruntime`; uv `conflicts` keeps them out of the same environment.
+
 ## In-browser AI
 
 - **WebGPU vs WebAssembly.** WebGPU lets a web page run math on the graphics card; WebAssembly runs compiled code on the CPU. The in-browser engine tries WebGPU first and falls back to WebAssembly.

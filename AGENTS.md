@@ -15,11 +15,12 @@ project: code quality, docs and commit history matter.
 
 | Engine | Where it runs | Code |
 |---|---|---|
-| GPU | Local server, PyTorch (official `kokoro`), CUDA/MPS | `server/kokoro_reader/engines/gpu.py` |
-| Lite | Local server, ONNX Runtime on CPU, fp16 (or int8/fp32) model | `server/kokoro_reader/engines/lite.py` |
+| GPU | Local server, ONNX Runtime CUDA, fp32 model, misaki English | `server/kokoro_reader/engines/onnx.py` (device cuda) |
+| Lite | Local server, ONNX Runtime CPU, fp16 (or int8/fp32) model, espeak-ng | `server/kokoro_reader/engines/onnx.py` (device cpu) |
 | Browser | Inside Chrome (kokoro-js), WebGPU then WASM | `extension/engines/`, `extension/vendor/` |
 
 Every run mode must keep working: lite, gpu, Docker, legacy Kokoro-FastAPI venv, browser.
+**No PyTorch anywhere**: running a model only needs a runtime (ONNX Runtime).
 
 ## Commands
 
@@ -118,6 +119,8 @@ first.
   test WebGPU in a visible window with a temporary profile.
 - `pkill -f pattern` can match the shell running it. Use `pkill -f "[p]attern"`
   and don't put the pattern text in the same command line.
-- Kokoro-FastAPI is pinned to v0.10.0 with torch 2.8.0+cu126: newer CUDA
+- The gpu extra pins the NVIDIA libraries (CUDA 12.6, cuDNN 9.10) tested on Pascal;
+  ONNX Runtime must use `cudnn_conv_algo_search=DEFAULT` (HEURISTIC was 1.7× slower).
+- Legacy: Kokoro-FastAPI is pinned to v0.10.0 with torch 2.8.0+cu126: newer CUDA
   builds dropped Pascal (GTX 10xx) kernels.
 - Chrome closes an `AUDIO_PLAYBACK` offscreen document after 30 s of silence.

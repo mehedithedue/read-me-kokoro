@@ -6,6 +6,15 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **No more PyTorch.** The gpu engine now runs the same ONNX model as lite, on ONNX Runtime's CUDA provider (`engines/onnx.py`, one engine for both). GTX 1060: first audio 0.41 s, 14× real time, 1.4 GB GPU memory (was 1.95 GB), install 2.9 GB (was 6.1 GB), Docker image 5.2 GB (was 10.4 GB). It refuses to start rather than silently falling back to the CPU.
+- English pronunciation on the gpu engine still comes from misaki (with spaCy, no PyTorch); lite uses espeak-ng through misaki's mapping, and is a little faster (4–5× real time).
+- One model folder for both engines (`models/onnx`); files from `models/lite` are moved, not downloaded again. The old PyTorch files in `models/gpu` are no longer used (`kokoro-reader cache clear` removes them).
+- macOS/Apple Silicon: the gpu engine is NVIDIA-only now; Macs use lite.
+
+### Added
+- `kokoro-reader uninstall`: lists and removes the model files, both engines, logs and the Docker images and volume (asks first, `-y` to skip).
+
 ### Fixed
 - Lite server failed to start from source: the load-time warm-up ran an event loop inside the server's own. It now runs in its own thread.
 

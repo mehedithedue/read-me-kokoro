@@ -7,8 +7,8 @@ def create_engine(name: str, **options) -> Engine:
     if name == "lite":
         from .lite import LiteEngine
 
-        return LiteEngine(options["models_dir"], threads=options.get("threads", 0),
-                          precision=options.get("precision", "int8"))
+        return LiteEngine(options.get("models_dir"), threads=options.get("threads", 0),
+                          precision=options.get("precision", "fp16"))
     if name == "gpu":
         from .gpu import GpuEngine
 

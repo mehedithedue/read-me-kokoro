@@ -7,6 +7,7 @@ and this project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Model files live in the OS per-user data folder (`~/.local/share/kokoro-reader`, `~/Library/Application Support/kokoro-reader`, `%LOCALAPPDATA%\kokoro-reader`; `KOKORO_DATA_DIR` overrides). Both engines download on first use with progress, from a manifest (`models.json`) of sizes and SHA-256 checksums pinned to one source revision; old copies are reused. `kokoro-reader cache [clear]`; `doctor` verifies every checksum.
 - `kokoro-reader` command (repo root; `kokoro-reader.cmd` on Windows), standard-library Python so it works on any OS before anything is installed: `setup`, `start` (`--engine auto|gpu|lite`, `--docker`, `--port`, `--host`, `--api-key`, `--foreground`), `stop`, `status`, `logs`, `doctor`, `voices`, `benchmark`. `auto` picks the GPU engine on machines with an NVIDIA/Apple GPU, else lite. `doctor` checks Python, uv, disk, GPU and driver, both engines (model checksums, PyTorch sees the GPU), Docker + NVIDIA toolkit and the port, with a fix for each problem.
 - API contract tests (`server/tests/test_contract.py`) that check any running server: lite, gpu, legacy Kokoro-FastAPI, or a VPS with an API key.
 - Shared server app (`server/kokoro_reader/`, FastAPI): one HTTP API in front of two engines, **lite** (ONNX Runtime, CPU) and **gpu** (the official `kokoro` package on PyTorch, CUDA → Apple MPS → CPU). Same routes for both; a fake-engine test suite (`server/tests/`) checks the API contract.
@@ -21,6 +22,7 @@ and this project uses [Semantic Versioning](https://semver.org/).
 - Lite mode now runs on the shared app (`python -m kokoro_reader --engine lite`); `server/lite/kokoro_lite.py` and its requirements file are replaced by it. Commands are unchanged.
 
 ### Fixed
+- The gpu engine no longer offers Japanese and Chinese voices when their pronunciation packages (`misaki[ja]`, `misaki[zh]`) aren't installed (they failed with an error).
 - Pressing Stop (closing the connection) mid-sentence frees the engine at once; before, a server could stay busy finishing audio nobody would hear.
 - In-browser engine: Kokoro runs inside Chrome with kokoro-js, on WebGPU if available, otherwise WebAssembly (multi-threaded). Nothing to install; the model (~325 MB) downloads once and is cached.
 - Engine setting (Auto / Local server / In browser). Auto uses the server if it answers, otherwise the in-browser engine; the player shows which one is reading (e.g. "Browser · WebGPU", "Browser · CPU (WASM) · server offline").

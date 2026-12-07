@@ -105,7 +105,9 @@ first.
   everything (process groups, verify port + GPU memory afterwards).
 - **Never write audio to disk.** Audio streams through memory only.
 - Python: standard library first; pin exact versions (`server/pyproject.toml` + `uv.lock`).
-- `server/kokoro_reader/cli.py` must stay **standard library only and Python 3.9+**:
+- Model files are never in the repo: they live in the per-user data folder
+  (`kokoro_reader/models.py`, list + checksums in `models.json`).
+- `server/kokoro_reader/cli.py` (and `models.py`) must stay **standard library only and Python 3.9+**:
   it runs before anything is installed, on Linux, macOS and Windows.
 
 ## Testing notes and gotchas

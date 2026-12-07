@@ -10,7 +10,6 @@ import ipaddress
 import logging
 import os
 import sys
-from pathlib import Path
 
 from . import __version__
 
@@ -36,9 +35,10 @@ def parse_args(argv=None):
     p.add_argument("--api-key", default=env("KOKORO_API_KEY"), help="required when --host is not 127.0.0.1")
     p.add_argument("--device", default=env("KOKORO_DEVICE", "auto"), help="gpu engine: auto|cuda|mps|cpu")
     p.add_argument("--threads", type=int, default=int(env("KOKORO_THREADS", "0") or 0), help="lite engine: CPU threads")
-    p.add_argument("--precision", default=env("KOKORO_LITE_PRECISION", "int8"), choices=["int8", "fp16", "fp32"],
+    p.add_argument("--precision", default=env("KOKORO_LITE_PRECISION", "fp16"), choices=["int8", "fp16", "fp32"],
                    help="lite engine: model file to load")
-    p.add_argument("--models-dir", default=env("KOKORO_LITE_MODELS", str(Path(__file__).resolve().parent.parent / ".lite" / "models")))
+    p.add_argument("--models-dir", default=env("KOKORO_LITE_MODELS") or None,
+                   help="lite engine: use model files from this folder (default: the per-user data folder)")
     p.add_argument("--run-mode", default=env("KOKORO_RUN_MODE", "source"), choices=["source", "docker", "app"])
     p.add_argument("--unload-after", type=float, default=float(env("MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS", "300")))
     p.add_argument("--default-voice", default=env("DEFAULT_VOICE", "af_heart"))

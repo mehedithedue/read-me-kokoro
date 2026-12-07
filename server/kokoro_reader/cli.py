@@ -7,6 +7,7 @@
     kokoro-reader logs    [-f]
     kokoro-reader doctor
     kokoro-reader voices
+    kokoro-reader cache   [show|clear] [--engine gpu|lite]
     kokoro-reader benchmark [--runs N] [--label TEXT]
 
 Standard library only, so it runs on Linux, macOS and Windows with any
@@ -32,25 +33,16 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import __version__
+from . import __version__, models
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
 RUN_DIR = SERVER_DIR / ".run"
 STATE_FILE = RUN_DIR / "server.json"
 LOG_FILE = RUN_DIR / "server.log"
 ENV_DIRS = {"lite": SERVER_DIR / ".lite" / "venv", "gpu": SERVER_DIR / ".gpu" / "venv"}
-LITE_MODELS_DIR = SERVER_DIR / ".lite" / "models"
 WINDOWS = os.name == "nt"
 
-# Lite model files (kokoro-onnx v1.0 release). It publishes no checksums;
-# these were recorded on first download and pin every later one.
-LITE_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
-LITE_FILES = {
-    "fp16": ("kokoro-v1.0.fp16.onnx", "c1610a859f3bdea01107e73e50100685af38fff88f5cd8e5c56df109ec880204"),
-    "int8": ("kokoro-v1.0.int8.onnx", "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb"),
-    "fp32": ("kokoro-v1.0.onnx", "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"),
-}
-LITE_VOICES = ("voices-v1.0.bin", "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d")
+PRECISIONS = list(models.MANIFEST["lite"]["precisions"])  # fp16 (default), int8, fp32
 
 # Docker images (Kokoro-FastAPI for now; our own images replace them later).
 COMPOSE = {"gpu": SERVER_DIR / "docker-compose.gpu.yml", "lite": SERVER_DIR / "docker-compose.cpu.yml"}
@@ -133,8 +125,8 @@ def installed(engine: str) -> bool:
     if not env_python(engine).exists():
         return False
     if engine == "lite":
-        return any((LITE_MODELS_DIR / f).exists() for f, _ in LITE_FILES.values())
-    return True
+        return bool(models.lite_precisions_present())
+    return True  # the gpu engine downloads its model on first start if needed
 
 
 def nvidia_gpus() -> list[dict]:
@@ -304,47 +296,6 @@ def run_uv_sync(engine: str, attempts: int = 3):
     raise CliError(f"Could not install the {engine} engine. Check your internet connection and run setup again.")
 
 
-def sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
-
-
-def download(url: str, dest: Path, expected_sha: str):
-    """Download with a progress line, resume-safe (.part file), checksum-verified."""
-    if dest.exists() and sha256(dest) == expected_sha:
-        ok(f"{dest.name} already downloaded")
-        return
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    part = dest.with_name(dest.name + ".part")
-    info(f"Downloading {dest.name}")
-    for attempt in range(1, 6):
-        try:
-            with urllib.request.urlopen(url, timeout=60) as r, part.open("wb") as out:
-                total = int(r.headers.get("Content-Length") or 0)
-                done = 0
-                while chunk := r.read(1 << 20):
-                    out.write(chunk)
-                    done += len(chunk)
-                    if total and sys.stdout.isatty():
-                        print(f"\r  {done / 1e6:6.0f} / {total / 1e6:.0f} MB ({done * 100 // total}%)", end="", flush=True)
-            if sys.stdout.isatty():
-                print()
-            break
-        except (OSError, urllib.error.URLError) as err:
-            if attempt == 5:
-                raise CliError(f"Download failed: {err}") from err
-            warn(f"Download interrupted ({err}); retrying")
-            time.sleep(2 * attempt)
-    if sha256(part) != expected_sha:
-        part.unlink()
-        raise CliError(f"{dest.name}: checksum mismatch (corrupted or changed). Run setup again.")
-    part.replace(dest)
-    ok(f"{dest.name} verified")
-
-
 def cmd_setup(args):
     engine = args.engine if args.engine != "auto" else best_engine()
     info(f"Installing the {engine} engine" + (" (picked for this machine)" if args.engine == "auto" else ""))
@@ -353,15 +304,12 @@ def cmd_setup(args):
     else:
         info("Small CPU install (~380 MB with the fp16 model). Nothing is installed system-wide.")
     run_uv_sync(engine)
-    if engine == "lite":
-        precision = setting(args, "precision", "KOKORO_LITE_PRECISION", "fp16")
-        if precision not in LITE_FILES:
-            raise CliError(f"unknown precision {precision!r} (use fp16, int8 or fp32)")
-        name, sha = LITE_FILES[precision]
-        download(f"{LITE_URL}/{name}", LITE_MODELS_DIR / name, sha)
-        download(f"{LITE_URL}/{LITE_VOICES[0]}", LITE_MODELS_DIR / LITE_VOICES[0], LITE_VOICES[1])
-    else:
-        info("The model (~330 MB) downloads from Hugging Face on the first start.")
+    precision = setting(args, "precision", "KOKORO_LITE_PRECISION", "fp16") if engine == "lite" else None
+    try:
+        folder = models.ensure(engine, precision, report=print)
+    except models.ModelError as err:
+        raise CliError(str(err)) from err
+    ok(f"Model files ready in {folder}")
     ok(f"{engine} engine ready. Start it: kokoro-reader start --engine {engine}")
 
 
@@ -383,10 +331,8 @@ def lite_precision(args) -> str:
     wanted = setting(args, "precision", "KOKORO_LITE_PRECISION")
     if wanted:
         return wanted
-    for precision, (name, _) in LITE_FILES.items():  # fp16 first
-        if (LITE_MODELS_DIR / name).exists():
-            return precision
-    return "fp16"
+    present = models.lite_precisions_present()  # fp16 first
+    return present[0] if present else "fp16"
 
 
 def wait_until_healthy(port: int, proc: subprocess.Popen | None, seconds: float) -> dict | None:
@@ -436,7 +382,7 @@ def cmd_start(args):
 
     cmd = [str(env_python(engine)), "-m", "kokoro_reader", "--engine", engine, "--host", host, "--port", str(port)]
     if engine == "lite":
-        cmd += ["--precision", lite_precision(args), "--models-dir", str(LITE_MODELS_DIR)]
+        cmd += ["--precision", lite_precision(args)]
     # The key goes through the environment, not the command line (other users can see command lines).
     env = dict(os.environ, **args.env, KOKORO_API_KEY=api_key, KOKORO_RUN_MODE="source", PYTHONUNBUFFERED="1")
 
@@ -631,14 +577,13 @@ def cmd_doctor(args):
             check(None, f"{engine}: not installed{tag}  (kokoro-reader setup --engine {engine})")
             continue
         if engine == "lite":
-            found = [p for p, (name, _) in LITE_FILES.items() if (LITE_MODELS_DIR / name).exists()]
-            voices = LITE_MODELS_DIR / LITE_VOICES[0]
-            check(bool(found) and voices.exists(), f"lite: installed, models: {', '.join(found) or 'none'}{tag}",
+            found = models.lite_precisions_present()
+            check(bool(found), f"lite: installed, models: {', '.join(found) or 'none'}{tag}",
                   "Download them: kokoro-reader setup --engine lite")
             for p in found:
-                name, sha = LITE_FILES[p]
-                check(sha256(LITE_MODELS_DIR / name) == sha, f"  {name} checksum",
-                      f"Corrupted: delete {LITE_MODELS_DIR / name} and run setup again")
+                bad = models.verify("lite", p)
+                check(not bad, f"  {p} model files: checksums " + ("OK" if not bad else "WRONG: " + ", ".join(bad)),
+                      f"Delete them (kokoro-reader cache clear --engine lite) and run setup again")
         else:
             probe = subprocess.run(
                 [str(env_python("gpu")), "-c",
@@ -652,7 +597,15 @@ def cmd_doctor(args):
                 device = "CUDA" if parts[1] == "True" else "MPS" if parts[2] == "True" else "CPU only"
                 check(device != "CPU only" or not gpus, f"gpu: installed, PyTorch {parts[0]}, device {device}{tag}",
                       "PyTorch can't see the GPU: update the NVIDIA driver, then run setup again")
+                todo = models.missing("gpu")
+                if todo:
+                    check(None, f"  model files: {len(todo)} to download (setup or the first start does it)")
+                else:
+                    bad = models.verify("gpu")
+                    check(not bad, f"  model files: checksums " + ("OK" if not bad else f"WRONG for {len(bad)} file(s)"),
+                          "Delete them (kokoro-reader cache clear --engine gpu) and run setup again")
 
+    print(f"\nModel files: {models.data_dir() / 'models'}")
     print("\nDocker (optional)")
     if not shutil.which("docker"):
         check(None, "Docker not installed (only needed for --docker)")
@@ -724,6 +677,36 @@ def cmd_benchmark(args):
     return subprocess.run(cmd, env=env).returncode
 
 
+# ------------------------------------------------------------------ cache
+
+def cmd_cache(args):
+    root = models.data_dir() / "models"
+    engines = [args.engine] if getattr(args, "engine", None) else list(models.ENGINES)
+    if args.action == "clear":
+        size = sum(models.disk_usage(e) for e in engines)
+        if not size:
+            info("Nothing to delete.")
+            return 0
+        if not args.yes:
+            answer = input(f"Delete {size / 1e6:.0f} MB of model files ({', '.join(engines)})? "
+                           "They download again when needed. [y/N] ")
+            if answer.strip().lower() not in ("y", "yes"):
+                info("Kept them.")
+                return 0
+        for e in engines:
+            freed = models.clear(e)
+            if freed:
+                ok(f"Deleted the {e} model files ({freed / 1e6:.0f} MB)")
+        return 0
+    print(f"Model files: {root}")
+    for e in engines:
+        size = models.disk_usage(e)
+        detail = f" ({', '.join(models.lite_precisions_present())})" if e == "lite" and size else ""
+        print(f"  {e:5} {size / 1e6:7.0f} MB{detail}")
+    print(DIM("Change the folder with KOKORO_DATA_DIR. Free the space: kokoro-reader cache clear"))
+    return 0
+
+
 # ------------------------------------------------------------------- main
 
 def build_parser():
@@ -739,14 +722,14 @@ def build_parser():
 
     s = add("setup", cmd_setup, "install an engine (one time)")
     s.add_argument("--engine", choices=["auto", "gpu", "lite"], default="auto")
-    s.add_argument("--precision", choices=sorted(LITE_FILES), help="lite model: fp16 (default), int8 (smallest), fp32")
+    s.add_argument("--precision", choices=PRECISIONS, help="lite model: fp16 (default), int8 (smallest), fp32")
 
     s = add("start", cmd_start, "start the server in the background")
     s.add_argument("--engine", choices=["auto", "gpu", "lite"], help="default auto: gpu if this machine has one and it's installed")
     s.add_argument("--docker", action="store_true", help="run in Docker instead")
     s.add_argument("--host", help="default 127.0.0.1 (this computer only); anything else needs --api-key")
     s.add_argument("--api-key", help="require this key from clients (KOKORO_API_KEY)")
-    s.add_argument("--precision", choices=sorted(LITE_FILES), help="lite engine model")
+    s.add_argument("--precision", choices=PRECISIONS, help="lite engine model")
     s.add_argument("--foreground", action="store_true", help="run in this terminal (Ctrl+C stops it)")
 
     add("stop", cmd_stop, "stop the server and free its memory and port")
@@ -756,6 +739,10 @@ def build_parser():
     add("doctor", cmd_doctor, "check this machine and say how to fix problems")
     s = add("voices", cmd_voices, "list the voices")
     s.add_argument("--api-key")
+    s = add("cache", cmd_cache, "show or delete the downloaded model files")
+    s.add_argument("action", nargs="?", choices=["show", "clear"], default="show")
+    s.add_argument("--engine", choices=list(models.ENGINES))
+    s.add_argument("-y", "--yes", action="store_true", help="don't ask before deleting")
     s = add("benchmark", cmd_benchmark, "measure the running server's speed")
     s.add_argument("--runs", type=int, default=3)
     s.add_argument("--label")

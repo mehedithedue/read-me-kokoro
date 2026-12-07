@@ -109,6 +109,24 @@ SHA-256 checksum:
 you downloaded. Details and how to listen to them side by side:
 [benchmarks](benchmarks.md#lite-model-precision-int8-vs-fp16-vs-fp32-ryzen-5-3600-6-threads).
 
+### Where the model files live
+
+Both engines download their model on first use (or during `setup`) into
+your per-user data folder, check every file's SHA-256, and share it with
+every way of running the server:
+
+| System | Folder |
+|---|---|
+| Linux | `~/.local/share/kokoro-reader/models/` |
+| macOS | `~/Library/Application Support/kokoro-reader/models/` |
+| Windows | `%LOCALAPPDATA%\kokoro-reader\models\` |
+
+`./kokoro-reader cache` shows the sizes, `./kokoro-reader cache clear` frees
+the space (it asks first). Move it with `KOKORO_DATA_DIR`. The file list
+with checksums is `server/kokoro_reader/models.json` (gpu files pinned to one
+Hugging Face commit). Files from before v2 (`server/.lite/models`, the
+Hugging Face cache) are reused instead of downloaded again.
+
 ### Check any server against the API (contract tests)
 
 ```bash

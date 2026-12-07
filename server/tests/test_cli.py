@@ -45,12 +45,11 @@ def test_auto_prefers_the_machine_best_engine(monkeypatch):
     assert cli.pick_engine("lite") == "lite"  # explicit choice is kept
 
 
-def test_lite_precision_uses_what_is_downloaded(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "LITE_MODELS_DIR", tmp_path)
+def test_lite_precision_uses_what_is_downloaded(monkeypatch):
     monkeypatch.delenv("KOKORO_LITE_PRECISION", raising=False)
-    (tmp_path / "kokoro-v1.0.int8.onnx").write_bytes(b"x")
+    monkeypatch.setattr(cli.models, "lite_precisions_present", lambda: ["int8"])
     assert cli.lite_precision(args_for(["start"])) == "int8"
-    (tmp_path / "kokoro-v1.0.fp16.onnx").write_bytes(b"x")
+    monkeypatch.setattr(cli.models, "lite_precisions_present", lambda: [])
     assert cli.lite_precision(args_for(["start"])) == "fp16"
     assert cli.lite_precision(args_for(["start", "--precision", "fp32"])) == "fp32"
 
@@ -62,18 +61,6 @@ def test_stale_state_is_not_our_process(tmp_path, monkeypatch):
     assert not cli.our_process({"pid": os.getpid()})    # alive, but not kokoro_reader
 
 
-def test_download_checks_the_checksum(tmp_path, monkeypatch):
-    src = tmp_path / "src.bin"
-    src.write_bytes(b"model bytes")
-    good = cli.sha256(src)
-    dest = tmp_path / "out" / "model.bin"
-    cli.download(src.as_uri(), dest, good)
-    assert dest.read_bytes() == b"model bytes"
-    with pytest.raises(cli.CliError, match="checksum"):
-        cli.download(src.as_uri(), tmp_path / "out" / "bad.bin", "0" * 64)
-    assert not (tmp_path / "out" / "bad.bin.part").exists()
-
-
 def test_status_when_nothing_runs(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cli, "STATE_FILE", tmp_path / "server.json")
     monkeypatch.setattr(cli, "health", lambda *a, **k: None)
@@ -83,7 +70,7 @@ def test_status_when_nothing_runs(monkeypatch, tmp_path, capsys):
 
 
 def test_every_command_has_help():
-    for name in ["setup", "start", "stop", "status", "logs", "doctor", "voices", "benchmark"]:
+    for name in ["setup", "start", "stop", "status", "logs", "doctor", "voices", "cache", "benchmark"]:
         with pytest.raises(SystemExit) as e:
             cli.build_parser().parse_args([name, "--help"])
         assert e.value.code == 0

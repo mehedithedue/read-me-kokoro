@@ -8,7 +8,7 @@
 //   content.js ◀──{target:'content'}── background ◀──{target:'bg-event'}──  offscreen.js
 //   popup.js   ──{target:'bg', cmd:'tab-read' | 'tab-stop'}──▶ background ──▶ active tab
 
-importScripts('lib/settings.js'); // KokoroSettings.DEFAULTS
+importScripts('lib/settings.js', 'lib/engines.js'); // KokoroSettings.DEFAULTS, KokoroEngines.BROWSER_VOICES
 
 const OFFSCREEN_PATH = 'offscreen.html';
 const MENU_READ = 'kokoro-read';
@@ -33,6 +33,8 @@ chrome.commands.onCommand.addListener((command, tab) => {
   if (tab?.id === undefined) return;
   if (command === 'read-aloud') toTab(tab.id, { event: 'hotkey' });
   if (command === 'stop-reading') toTab(tab.id, { event: 'stop' });
+  if (command === 'next-sentence') toTab(tab.id, { event: 'next' });
+  if (command === 'previous-sentence') toTab(tab.id, { event: 'prev' });
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -151,13 +153,16 @@ async function activeTabId() {
   return tab?.id;
 }
 
+// The voices the engine that will read can actually speak: the server's
+// list, or the in-browser engine's (Engine = In browser, or Auto with the
+// server off). null only when Engine = Local server and it's offline.
 async function fetchVoices() {
-  const { serverUrl } = await chrome.storage.sync.get(KokoroSettings.DEFAULTS);
+  const { serverUrl, engine } = await chrome.storage.sync.get(KokoroSettings.DEFAULTS);
+  const browserVoices = KokoroEngines.BROWSER_VOICES;
+  if (engine === 'browser') return browserVoices;
   try {
     const res = await fetch(`${serverUrl}/v1/audio/voices`, { signal: AbortSignal.timeout(3000) });
-    if (!res.ok) return null;
-    return (await res.json()).voices;
-  } catch {
-    return null;
-  }
+    if (res.ok) return (await res.json()).voices;
+  } catch { /* offline */ }
+  return engine === 'server' ? null : browserVoices;
 }

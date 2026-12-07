@@ -15,6 +15,9 @@ and this project uses [Semantic Versioning](https://semver.org/).
 - Screen-reader support: every player button and colour swatch has a label, the status line is announced, the pause button says Pause/Resume, visible focus rings.
 - Cleaner speech for AI answers: emojis (with skin tones, families, keycaps) are dropped, → / -> / ⇒ are read as "to", a lone & as "and", bullet and check-mark symbols are skipped.
 
+### Fixed
+- CI: the CLI's Python 3.9 check runs on Ubuntu 24.04 (Ubuntu 26.04 runners don't offer Python 3.9).
+
 ### Fixed (extension)
 - The player's voice list showed only "server offline" when no server was running; it now lists the in-browser engine's voices (Engine: Auto or In browser).
 

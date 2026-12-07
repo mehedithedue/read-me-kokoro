@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Why listening beats squinting — Demo Journal</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light dark; --fg: #1f2328; --muted: #656d76; --bg: #ffffff; --line: #e5e7eb; --accent: #7c3aed; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --muted: #9198a1; --bg: #0d1117; --line: #30363d; --accent: #a78bfa; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 19px/1.7 Georgia, "Times New Roman", serif; color: var(--fg); background: var(--bg); }
+  header.site { border-bottom: 1px solid var(--line); padding: 14px 32px; font: 600 15px/1 system-ui, sans-serif; display: flex; gap: 24px; }
+  header.site b { color: var(--accent); }
+  header.site span { color: var(--muted); font-weight: 400; }
+  main { max-width: 700px; margin: 40px auto 120px; padding: 0 24px; }
+  .kicker { font: 600 13px/1 system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+  h1 { font-size: 40px; line-height: 1.15; margin: 10px 0 12px; }
+  .byline { font: 15px/1.4 system-ui, sans-serif; color: var(--muted); margin-bottom: 32px; }
+  h2 { font-size: 26px; margin-top: 40px; }
+  blockquote { border-left: 4px solid var(--accent); margin: 24px 0; padding: 4px 20px; color: var(--muted); font-style: italic; }
+  aside.ad { position: fixed; right: 24px; top: 90px; width: 180px; font: 13px/1.4 system-ui, sans-serif; color: var(--muted); border: 1px dashed var(--line); padding: 12px; }
+  @media (max-width: 1200px) { aside.ad { display: none; } }
+</style>
+</head>
+<body>
+<header class="site"><b>Demo Journal</b><span>Technology</span><span>Health</span><span>Learning</span></header>
+<main>
+  <article>
+    <div class="kicker">Accessibility</div>
+    <h1>Why listening beats squinting at long answers</h1>
+    <div class="byline">A demo article for Kokoro Reader · 4 min read</div>
+    <p>AI assistants write long, detailed answers, and articles keep getting longer. Reading all of that on a bright screen is tiring, especially for people with dyslexia, low vision, or simply tired eyes at the end of a long day.</p>
+    <p>Listening changes the experience completely. You can lean back, rest your eyes, and still follow every word, because the sentence being read is highlighted as the voice moves through the page.</p>
+    <p>Most reading apps send your text to a company's servers and charge a monthly fee for the natural voices. Kokoro Reader runs a small speech model on your own computer instead, so nothing you read ever leaves it.</p>
+    <blockquote>The best reading tool is the one you can use for free, on the computer you already have.</blockquote>
+    <h2>Small model, human voices</h2>
+    <p>Kokoro has only eighty two million parameters, yet its voices sound remarkably natural. On an old gaming graphics card it speaks almost twenty times faster than real time, and it still keeps up on a plain laptop processor.</p>
+    <p>No graphics card and no permission to install anything? The extension can run the same model inside Chrome itself, using WebGPU when it is available and WebAssembly when it is not.</p>
+  </article>
+</main>
+<aside class="ad">Menus, sidebars and ads like this box are skipped: Kokoro Reader finds the article and reads only that.</aside>
+</body>
+</html>

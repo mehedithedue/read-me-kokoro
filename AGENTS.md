@@ -51,7 +51,8 @@ extension/          MV3 Chrome extension, plain JS, NO build step
   lib/              pure logic (textCleaner, chunker, textLocator, settings, engines), unit-tested
   config/siteSelectors.js   where AI chat sites put their replies
 kokoro-reader(.cmd) CLI launchers (stdlib Python, any OS)
-server/             kokoro_reader/ (app, engines, cli), tests/, kokoro.sh, docker-compose.*.yml, scripts/
+server/             kokoro_reader/ (app, engines, cli), tests/, kokoro.sh, docker-compose.yml (lite/gpu profiles), scripts/
+docker/             Dockerfile.lite, Dockerfile.gpu (non-root, healthcheck, models on /data)
 tests/              node:test files for extension/lib
 tools/              lint.mjs, make-icons.py
 docs/               architecture, server guide, benchmarks, learning notes

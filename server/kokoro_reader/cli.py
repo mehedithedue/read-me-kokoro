@@ -44,9 +44,10 @@ WINDOWS = os.name == "nt"
 
 PRECISIONS = list(models.MANIFEST["lite"]["precisions"])  # fp16 (default), int8, fp32
 
-# Docker images (Kokoro-FastAPI for now; our own images replace them later).
-COMPOSE = {"gpu": SERVER_DIR / "docker-compose.gpu.yml", "lite": SERVER_DIR / "docker-compose.cpu.yml"}
-CONTAINERS = {"kokoro-gpu": COMPOSE["gpu"], "kokoro-cpu": COMPOSE["lite"]}
+# Docker: one compose file, one profile per engine (docker/Dockerfile.lite|gpu).
+COMPOSE_FILE = SERVER_DIR / "docker-compose.yml"
+CONTAINERS = {"kokoro-reader-lite": "lite", "kokoro-reader-gpu": "gpu"}
+LEGACY_CONTAINERS = ("kokoro-gpu", "kokoro-cpu")  # Kokoro-FastAPI images from before v2
 
 
 # ----------------------------------------------------------------- output
@@ -274,7 +275,12 @@ def running_containers() -> list[str]:
     if not shutil.which("docker"):
         return []
     out = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True).stdout
-    return [n for n in out.split() if n in CONTAINERS]
+    return [n for n in out.split() if n in CONTAINERS or n in LEGACY_CONTAINERS]
+
+
+def compose(*args: str, env: dict | None = None) -> int:
+    cmd = ["docker", "compose", "-f", str(COMPOSE_FILE), "--profile", "lite", "--profile", "gpu", *args]
+    return subprocess.run(cmd, env=env).returncode
 
 
 # ------------------------------------------------------------------ setup
@@ -374,9 +380,10 @@ def cmd_start(args):
     if port_in_use(port):
         raise CliError(f"Port {port} is used by another program. Pick another with --port, or stop it.")
 
-    engine = pick_engine(setting(args, "engine", "KOKORO_ENGINE", "auto"))
-    if args.docker:
-        return start_docker(engine, port, host, api_key)
+    requested = setting(args, "engine", "KOKORO_ENGINE", "auto")
+    if args.docker:  # images bring their own environment: choose by hardware only
+        return start_docker(best_engine() if requested == "auto" else requested, port, host, api_key)
+    engine = pick_engine(requested)
     if not installed(engine):
         raise CliError(f"The {engine} engine isn't installed. Run: kokoro-reader setup --engine {engine}")
 
@@ -384,7 +391,8 @@ def cmd_start(args):
     if engine == "lite":
         cmd += ["--precision", lite_precision(args)]
     # The key goes through the environment, not the command line (other users can see command lines).
-    env = dict(os.environ, **args.env, KOKORO_API_KEY=api_key, KOKORO_RUN_MODE="source", PYTHONUNBUFFERED="1")
+    # Later wins: process env < server/.env < what we decided above.
+    env = {**os.environ, **args.env, "KOKORO_API_KEY": api_key, "KOKORO_RUN_MODE": "source", "PYTHONUNBUFFERED": "1"}
 
     if args.foreground:
         info(f"Running the {engine} engine on http://{host}:{port} (Ctrl+C to stop)")
@@ -417,20 +425,21 @@ def cmd_start(args):
 def start_docker(engine: str, port: int, host: str, api_key: str):
     if not shutil.which("docker"):
         raise CliError("Docker isn't installed. Use `kokoro-reader start` without --docker, or install Docker.")
-    if host != "127.0.0.1" or api_key:
-        warn("--host/--api-key aren't supported by the current Docker images yet; it stays on 127.0.0.1.")
-    compose = COMPOSE[engine]
-    info(f"Starting the Docker server ({'GPU' if engine == 'gpu' else 'CPU'}), image: Kokoro-FastAPI")
-    env = dict(os.environ, **read_env_file(), KOKORO_PORT=str(port))
-    if subprocess.run(["docker", "compose", "-f", str(compose), "up", "-d"], env=env).returncode != 0:
+    if engine == "gpu" and not nvidia_gpus():
+        raise CliError("The gpu image needs an NVIDIA GPU. Use --engine lite.")
+    info(f"Starting the {engine} engine in Docker (first time: builds the image"
+         + (", ~6 GB" if engine == "gpu" else ", ~450 MB") + ")")
+    env = {**os.environ, **read_env_file(), "KOKORO_PORT": str(port), "KOKORO_API_KEY": api_key,
+           "KOKORO_BIND": "127.0.0.1" if is_loopback(host) else host}
+    if compose("up", "-d", "--build", engine, env=env) != 0:
         raise CliError("docker compose failed (see above). `kokoro-reader doctor` checks Docker and the GPU.")
     RUN_DIR.mkdir(exist_ok=True)
-    STATE_FILE.write_text(json.dumps({"docker": str(compose), "engine": engine, "port": port, "host": "127.0.0.1",
+    STATE_FILE.write_text(json.dumps({"docker": engine, "engine": engine, "port": port, "host": host,
                                       "started": time.time()}))
-    h = wait_until_healthy(port, None, 600)
+    h = wait_until_healthy(port, None, 900)
     if not h:
         raise CliError("The Docker server did not become healthy. See: kokoro-reader logs")
-    ok(f"Kokoro is up: http://127.0.0.1:{port}  ({describe(h, docker=True)})")
+    ok(f"Kokoro is up: http://{'127.0.0.1' if is_loopback(host) else host}:{port}  ({describe(h, docker=True)})")
     return 0
 
 
@@ -447,7 +456,7 @@ def cmd_stop(args):
     state = read_state()
     if state and "docker" in state:
         info("Removing the Docker container")
-        subprocess.run(["docker", "compose", "-f", state["docker"], "down"])
+        compose("down")  # removes it, so restart: unless-stopped can't revive it at boot
         stopped = True
     elif our_process(state):
         terminate(state["pid"], f"{state.get('engine', '')} server")
@@ -458,7 +467,10 @@ def cmd_stop(args):
     # so restart: unless-stopped can't bring them back at boot.
     for name in running_containers():
         info(f"Removing Docker container {name}")
-        subprocess.run(["docker", "compose", "-f", str(CONTAINERS[name]), "down"])
+        if name in CONTAINERS:
+            compose("down")
+        else:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True)
         stopped = True
 
     if not stopped:
@@ -508,7 +520,8 @@ def cmd_logs(args):
         names = running_containers()
         if not names:
             raise CliError("No Docker server running.")
-        return subprocess.run(["docker", "logs", "--tail", "50"] + (["-f"] if args.follow else []) + [names[0]]).returncode
+        return subprocess.run(["docker", "logs", "--tail", "50"] + (["-f"] if args.follow else []) + [names[0]],
+                              stderr=subprocess.STDOUT).returncode  # the server logs to stderr; keep it pipeable
     if not LOG_FILE.exists():
         raise CliError("No log yet. Start the server: kokoro-reader start")
     print(tail(LOG_FILE, 50))
@@ -673,7 +686,7 @@ def cmd_benchmark(args):
     label = args.label or describe(h)
     cmd = [sys.executable, str(SERVER_DIR / "scripts" / "benchmark.py"),
            "--url", f"http://127.0.0.1:{port}", "--runs", str(args.runs), "--label", label]
-    env = dict(os.environ, KOKORO_API_KEY=setting(args, "api_key", "KOKORO_API_KEY", ""))
+    env = {**os.environ, "KOKORO_API_KEY": setting(args, "api_key", "KOKORO_API_KEY", "")}
     return subprocess.run(cmd, env=env).returncode
 
 

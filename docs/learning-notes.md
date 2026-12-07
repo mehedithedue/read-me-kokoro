@@ -61,6 +61,9 @@ one or two plain sentences each.
 - **Non-root containers.** If something breaks out of the server, it's an ordinary user (uid 10001), not root. The data folder is the only place it can write.
 - **Inside a container, 0.0.0.0 is normal.** The container's network is private; *publishing* the port (`-p 127.0.0.1:8880:8880`) decides who can reach it.
 
+- **Compose profiles.** One compose file can describe several services and start only the ones whose profile you name (`--profile lite`), instead of keeping near-duplicate files.
+- **A quiet build isn't a stuck build.** Exporting a 10 GB image layer takes minutes of pure disk work with no network traffic; `--progress=plain` shows which step is really running.
+
 ## In-browser AI
 
 - **WebGPU vs WebAssembly.** WebGPU lets a web page run math on the graphics card; WebAssembly runs compiled code on the CPU. The in-browser engine tries WebGPU first and falls back to WebAssembly.

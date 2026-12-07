@@ -74,3 +74,29 @@ def test_every_command_has_help():
         with pytest.raises(SystemExit) as e:
             cli.build_parser().parse_args([name, "--help"])
         assert e.value.code == 0
+
+
+def test_start_env_file_may_repeat_our_settings(monkeypatch, tmp_path):
+    """server/.env often sets KOKORO_PORT / KOKORO_API_KEY too: that must not crash."""
+    captured = {}
+
+    class Proc:
+        pid = 4242
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(cli, "health", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "port_in_use", lambda port: False)
+    monkeypatch.setattr(cli, "installed", lambda e: True)
+    monkeypatch.setattr(cli, "RUN_DIR", tmp_path)
+    monkeypatch.setattr(cli, "STATE_FILE", tmp_path / "s.json")
+    monkeypatch.setattr(cli, "LOG_FILE", tmp_path / "s.log")
+    monkeypatch.setattr(cli, "wait_until_healthy", lambda *a: {"engine": "lite", "device": "cpu", "model_precision": "fp16"})
+    monkeypatch.setattr(cli.subprocess, "Popen", lambda cmd, env, **kw: captured.update(env=env, cmd=cmd) or Proc())
+    args = args_for(["start", "--engine", "lite", "--port", "9999"],
+                    env={"KOKORO_PORT": "8880", "KOKORO_API_KEY": "from-env-file"})
+    assert cli.cmd_start(args) == 0
+    assert captured["env"]["KOKORO_API_KEY"] == "from-env-file"
+    assert "9999" in captured["cmd"]
+    assert "from-env-file" not in " ".join(captured["cmd"])  # never on the command line

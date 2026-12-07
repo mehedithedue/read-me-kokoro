@@ -145,29 +145,21 @@ engine (with and without a key) and legacy Kokoro-FastAPI (venv).
 ./kokoro-reader stop
 ```
 
-## The two Kokoro-FastAPI run modes
+## Run modes: source, Docker, legacy
 
-Both run the same Kokoro-FastAPI release (**v0.10.0**) with the same locked
-Python packages, and serve the same API on the same port. The extension
-can't tell them apart.
+The same server (engine `gpu` or `lite`) can run three ways. The extension
+can't tell them apart; the player shows `Source` or `Docker` after the engine.
 
-| | venv (no Docker) | Docker |
-|---|---|---|
-| Needs | `uv`, `git`, `espeak-ng`, NVIDIA driver | Docker, NVIDIA Container Toolkit, NVIDIA driver |
-| Disk | 6.3 GB + ~6.8 GB uv download cache | 12.8 GB image |
-| Startup | ~14 s | ~25 s |
-| Isolation | Runs as your user | Sandboxed container |
-| Best for | Daily use on your own machines | Machines with Docker already set up; servers |
+| | Source (default) | Docker | Legacy venv (deprecated) |
+|---|---|---|---|
+| Start | `./kokoro-reader start` | `./kokoro-reader start --docker` | `./server/kokoro.sh start venv` |
+| Needs | `uv` | Docker (+ NVIDIA Container Toolkit for gpu) | `uv`, `git`, `sudo apt install espeak-ng` |
+| Disk (lite / gpu) | ~380 MB / ~6.4 GB | 446 MB image / ~6.5 GB image | 6.3 GB |
+| Isolation | runs as your user | non-root, read-only container | runs as your user |
+| Best for | daily use | servers, people who use Docker anyway | old setups (Kokoro-FastAPI) |
 
-Pick the default in `server/.env`:
-
-```bash
-cp server/.env.example server/.env   # once
-# then edit server/.env:
-KOKORO_MODE=venv     # or docker
-```
-
-`server/.env` is git-ignored. Never commit it (it may hold an API key later).
+`server/.env` (copy of `.env.example`, git-ignored) holds your settings for
+every mode. Never commit it: it may hold an API key.
 
 ### Known limits of venv mode
 
@@ -185,9 +177,9 @@ KOKORO_MODE=venv     # or docker
 
 ## Setting up a new machine
 
-Works on Ubuntu 24.04 and Pop!_OS (which is built on Ubuntu).
+Works on Linux (tested: Ubuntu 24.04, Pop!_OS), macOS and Windows.
 
-### 1. Check the GPU driver
+### 1. Check the GPU driver (GPU engine only)
 
 ```bash
 nvidia-smi
@@ -198,38 +190,32 @@ install the proprietary NVIDIA driver first (Ubuntu: *Software & Updates →
 Additional Drivers*; the Pop!_OS NVIDIA ISO already includes it).
 
 Supported GPUs: GTX 900 series through RTX 40 series (Maxwell → Ada), using
-PyTorch built for CUDA 12.6. Kokoro uses about 0.8 GB of GPU memory when idle
-and up to ~2 GB on long text, so a 4 GB card is enough.
+PyTorch 2.8 built for CUDA 12.6. Kokoro uses about 0.8 GB of GPU memory when
+idle and up to ~2 GB on long text, so a 4 GB card is enough. No GPU? Use the
+lite engine.
 
-### 2. Install the tools
-
-What each command does:
+### 2. Install uv
 
 ```bash
-# git: to clone this repository
-sudo apt install -y git
-# espeak-ng: text → phonemes, needed by Kokoro in venv mode
-sudo apt install -y espeak-ng
-# uv: fast Python package manager that builds the venv (installs to ~/.local/bin)
+# uv: fast Python package manager; installs to ~/.local/bin, no sudo
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-### 3. Clone and install
+### 3. Clone, check, install
 
 ```bash
 git clone https://github.com/mehedithedue/kokoro-reader.git
 cd kokoro-reader
-./server/kokoro.sh setup-venv        # ~5 GB download; add --cpu if no NVIDIA GPU
-cp server/.env.example server/.env
-sed -i 's/^KOKORO_MODE=docker/KOKORO_MODE=venv/' server/.env
+./kokoro-reader doctor     # what this machine has, and the engine to use
+./kokoro-reader setup      # installs that engine + downloads its model
 ```
 
 ### 4. Start, test, stop
 
 ```bash
-./server/kokoro.sh start
+./kokoro-reader start
 ./server/scripts/test-tts.sh --play   # checks + you should hear a sentence
-./server/kokoro.sh stop
+./kokoro-reader stop
 ```
 
 ### Pop!_OS laptops (hybrid graphics)
@@ -252,12 +238,27 @@ On a laptop, always `stop` when you're done to let the GPU power down.
 
 ### Optional: Docker mode
 
-Only needed if you want `start docker`:
+`./kokoro-reader start --docker [--engine lite|gpu]` builds the image the
+first time (lite ~1 min, gpu ~10 min) and starts it with
+`server/docker-compose.yml`, which has one **profile** per engine:
+
+```bash
+docker compose -f server/docker-compose.yml --profile lite up -d   # or --profile gpu
+docker compose -f server/docker-compose.yml --profile lite --profile gpu down
+```
+
+What the containers do for you: run as a non-root user (uid 10001) with a
+read-only filesystem and `no-new-privileges`; publish the port on
+`127.0.0.1` only (set `KOKORO_BIND=0.0.0.0` **and** `KOKORO_API_KEY` in
+`server/.env` to serve other machines); keep the model in the `kokoro-data`
+volume (downloaded once); report health to Docker (`docker ps` shows
+`healthy`).
+
+For the **gpu** image, Docker needs the NVIDIA Container Toolkit:
 
 1. Install Docker Engine (native `docker-ce`, **not** Docker Desktop: Docker
    Desktop on Linux runs in a VM that can't reach the GPU).
-2. Install the NVIDIA Container Toolkit, which lets containers use the GPU.
-   It's four commands, from the
+2. Install the toolkit from the
    [official guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html):
 
    ```bash
@@ -267,8 +268,8 @@ Only needed if you want `start docker`:
    sudo systemctl restart docker
    ```
 
-3. Check it: `./server/scripts/check-gpu.sh` should end with ✅.
-4. `./server/kokoro.sh start docker`. The first start downloads the 12.8 GB image.
+3. Check it: `./server/scripts/check-gpu.sh` should end with ✅ (and
+   `./kokoro-reader doctor` shows "NVIDIA Container Toolkit").
 
 ---
 
@@ -294,7 +295,7 @@ Only needed if you want `start docker`:
 | 0. Preflight | Driver 580 (CUDA 13.0), Docker 29, Compose 2.40, git, Node 21, gh were present. Only the NVIDIA Container Toolkit was missing |
 | 1. Repository | git repo on `main`, MIT license, README, changelog, `.gitignore` (secrets, model weights, audio, venv) |
 | 2. GPU for Docker | Installed NVIDIA Container Toolkit 1.20.2; `server/scripts/check-gpu.sh` checks driver → toolkit → Docker runtime → GPU in a container |
-| 3. Docker server | `server/docker-compose.gpu.yml` and `.cpu.yml`, pinned to v0.10.0, bound to `127.0.0.1:8880`, with a health check |
+| 3. Docker server | `server/docker-compose.yml` with lite/gpu profiles building `docker/Dockerfile.lite|gpu` (v2; v1 used the Kokoro-FastAPI images) |
 | 3b. No-Docker server | `server/kokoro.sh`: venv install via `uv` from upstream's lockfile, start/stop/status/logs for both modes |
 
 ### Design decisions

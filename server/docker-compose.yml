@@ -1,0 +1,62 @@
+# Kokoro Reader server in Docker: pick an engine with a profile.
+#
+#   docker compose -f server/docker-compose.yml --profile lite up -d   # CPU, any machine
+#   docker compose -f server/docker-compose.yml --profile gpu up -d    # NVIDIA GPU (Container Toolkit)
+#   docker compose -f server/docker-compose.yml --profile lite --profile gpu down
+#
+# Or simply: ./kokoro-reader start --docker [--engine lite|gpu]
+#
+# Settings come from server/.env (see .env.example). The port is published on
+# 127.0.0.1 only. To serve other machines (VPS), set KOKORO_BIND=0.0.0.0 AND
+# KOKORO_API_KEY. Models live in the "kokoro-data" volume (downloaded once).
+
+name: kokoro-reader
+
+x-server: &server
+  restart: unless-stopped
+  ports:
+    - "${KOKORO_BIND:-127.0.0.1}:${KOKORO_PORT:-8880}:8880"
+  volumes:
+    - kokoro-data:/data
+  environment:
+    KOKORO_API_KEY: ${KOKORO_API_KEY:-}
+    KOKORO_LITE_PRECISION: ${KOKORO_LITE_PRECISION:-fp16}
+    KOKORO_THREADS: ${KOKORO_THREADS:-0}
+    DEFAULT_VOICE: ${DEFAULT_VOICE:-af_heart}
+    MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS: ${MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS:-300}
+    API_LOG_LEVEL: ${API_LOG_LEVEL:-INFO}
+    XDG_CACHE_HOME: /data/cache  # e.g. PyTorch's compiled CUDA kernels: kept between restarts
+  security_opt:
+    - no-new-privileges:true
+  read_only: true            # only /data (volume) and /tmp are writable
+  tmpfs:
+    - /tmp:exec,mode=1777,size=256m   # exec: phonemizer loads its espeak-ng copy from /tmp
+
+services:
+  lite:
+    <<: *server
+    profiles: [lite]
+    image: kokoro-reader:lite
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.lite
+    container_name: kokoro-reader-lite
+
+  gpu:
+    <<: *server
+    profiles: [gpu]
+    image: kokoro-reader:gpu
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.gpu
+    container_name: kokoro-reader-gpu
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  kokoro-data:

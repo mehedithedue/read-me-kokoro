@@ -65,6 +65,10 @@ class LiteEngine(Engine):
         self._kokoro = Kokoro.from_session(session, str(self.files()[1]))
         self._voices = sorted(self._kokoro.get_voices())
         self.device = "cpu"
+        # Speak once now: proves pronunciation (espeak-ng) works before we report
+        # healthy, and makes the first real sentence faster.
+        for _ in self.synthesize("Ready.", "af_heart", 1.0):
+            pass
 
     def unload(self) -> None:
         self._kokoro = None

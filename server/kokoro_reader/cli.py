@@ -42,7 +42,7 @@ LOG_FILE = RUN_DIR / "server.log"
 ENV_DIRS = {"lite": SERVER_DIR / ".lite" / "venv", "gpu": SERVER_DIR / ".gpu" / "venv"}
 WINDOWS = os.name == "nt"
 
-PRECISIONS = list(models.MANIFEST["lite"]["precisions"])  # fp16 (default), int8, fp32
+PRECISIONS = models.PRECISIONS  # fp16 (lite default), int8, fp32 (gpu default)
 
 # Docker: one compose file, one profile per engine (docker/Dockerfile.lite|gpu).
 COMPOSE_FILE = SERVER_DIR / "docker-compose.yml"
@@ -126,7 +126,7 @@ def installed(engine: str) -> bool:
     if not env_python(engine).exists():
         return False
     if engine == "lite":
-        return bool(models.lite_precisions_present())
+        return bool(models.precisions_present())
     return True  # the gpu engine downloads its model on first start if needed
 
 
@@ -148,13 +148,32 @@ def nvidia_gpus() -> list[dict]:
     return gpus
 
 
-def apple_gpu() -> bool:
-    return platform.system() == "Darwin" and platform.machine() == "arm64"
+GPU_PROBE = """
+import sys, onnxruntime as ort
+ort.preload_dlls()
+if len(sys.argv) < 2:
+    print("no-model"); raise SystemExit
+opts = ort.SessionOptions(); opts.log_severity_level = 4
+s = ort.InferenceSession(sys.argv[1], opts, providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
+print(s.get_providers()[0])
+"""
+
+
+def gpu_probe() -> str | None:
+    """Which provider ONNX Runtime really uses in the gpu env (loads the model once, ~3 s)."""
+    model = models.model_dir() / models.MANIFEST["precisions"]["fp32"]
+    cmd = [str(env_python("gpu")), "-c", GPU_PROBE] + ([str(model)] if "fp32" in models.precisions_present() else [])
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    lines = out.stdout.split()
+    return lines[-1] if out.returncode == 0 and lines else None
 
 
 def best_engine() -> str:
-    """The engine this machine runs best: gpu with an NVIDIA/Apple GPU, else lite."""
-    return "gpu" if nvidia_gpus() or apple_gpu() else "lite"
+    """The engine this machine runs best: gpu with an NVIDIA GPU, else lite."""
+    return "gpu" if nvidia_gpus() else "lite"
 
 
 def total_ram_gb() -> float | None:
@@ -306,13 +325,13 @@ def cmd_setup(args):
     engine = args.engine if args.engine != "auto" else best_engine()
     info(f"Installing the {engine} engine" + (" (picked for this machine)" if args.engine == "auto" else ""))
     if engine == "gpu":
-        info("Downloads PyTorch + CUDA (~6 GB on Linux/Windows). Nothing is installed system-wide.")
+        info("Downloads ONNX Runtime + NVIDIA CUDA libraries (~2.5 GB, no PyTorch). Nothing is installed system-wide.")
     else:
-        info("Small CPU install (~380 MB with the fp16 model). Nothing is installed system-wide.")
+        info("Small CPU install (~400 MB with the fp16 model). Nothing is installed system-wide.")
     run_uv_sync(engine)
-    precision = setting(args, "precision", "KOKORO_LITE_PRECISION", "fp16") if engine == "lite" else None
+    precision = engine_precision(args, engine)
     try:
-        folder = models.ensure(engine, precision, report=print)
+        folder = models.ensure(precision, report=print)
     except models.ModelError as err:
         raise CliError(str(err)) from err
     ok(f"Model files ready in {folder}")
@@ -333,11 +352,16 @@ def pick_engine(requested: str) -> str:
     raise CliError("No engine installed yet. Run: kokoro-reader setup   (picks the best engine for this machine)")
 
 
-def lite_precision(args) -> str:
+def engine_precision(args, engine: str) -> str:
+    """lite: --precision, KOKORO_LITE_PRECISION, else one already downloaded (fp16 first). gpu: fp32."""
+    if getattr(args, "precision", None):
+        return args.precision
+    if engine == "gpu":
+        return models.DEFAULT_PRECISION["gpu"]
     wanted = setting(args, "precision", "KOKORO_LITE_PRECISION")
     if wanted:
         return wanted
-    present = models.lite_precisions_present()  # fp16 first
+    present = models.precisions_present()  # fp16 first
     return present[0] if present else "fp16"
 
 
@@ -388,8 +412,7 @@ def cmd_start(args):
         raise CliError(f"The {engine} engine isn't installed. Run: kokoro-reader setup --engine {engine}")
 
     cmd = [str(env_python(engine)), "-m", "kokoro_reader", "--engine", engine, "--host", host, "--port", str(port)]
-    if engine == "lite":
-        cmd += ["--precision", lite_precision(args)]
+    cmd += ["--precision", engine_precision(args, engine)]
     # The key goes through the environment, not the command line (other users can see command lines).
     # Later wins: process env < server/.env < what we decided above.
     env = {**os.environ, **args.env, "KOKORO_API_KEY": api_key, "KOKORO_RUN_MODE": "source", "PYTHONUNBUFFERED": "1"}
@@ -428,7 +451,7 @@ def start_docker(engine: str, port: int, host: str, api_key: str):
     if engine == "gpu" and not nvidia_gpus():
         raise CliError("The gpu image needs an NVIDIA GPU. Use --engine lite.")
     info(f"Starting the {engine} engine in Docker (first time: builds the image"
-         + (", ~6 GB" if engine == "gpu" else ", ~450 MB") + ")")
+         + (", ~5 GB" if engine == "gpu" else ", ~540 MB") + ")")
     env = {**os.environ, **read_env_file(), "KOKORO_PORT": str(port), "KOKORO_API_KEY": api_key,
            "KOKORO_BIND": "127.0.0.1" if is_loopback(host) else host}
     if compose("up", "-d", "--build", engine, env=env) != 0:
@@ -567,7 +590,7 @@ def cmd_doctor(args):
     check(bool(uv), f"uv: {uv_version or 'not found'} (installs the engines)",
           "Install uv (no sudo): https://docs.astral.sh/uv/getting-started/installation/")
     free_gb = shutil.disk_usage(SERVER_DIR).free / 1e9
-    check(free_gb > 7, f"Free disk: {free_gb:.0f} GB", "The gpu engine needs ~7 GB, lite ~0.5 GB")
+    check(free_gb > 3, f"Free disk: {free_gb:.0f} GB", "The gpu engine needs ~3 GB, lite ~0.5 GB")
 
     print("\nGPU")
     gpus = nvidia_gpus()
@@ -576,9 +599,7 @@ def cmd_doctor(args):
         check(True, f"{g['name'] if g['name'].startswith('NVIDIA') else 'NVIDIA ' + g['name']}, {int(g['mem_total']) / 1024:.0f} GB, driver {g['driver']}, "
                     f"compute {g['compute_cap']}")
         if g["compute_cap"].startswith("6."):
-            info("Pascal GPU: the gpu engine uses PyTorch 2.8 + CUDA 12.6, the last build that supports it")
-    elif apple_gpu():
-        check(True, "Apple Silicon GPU (the gpu engine uses Metal / MPS)")
+            info("Pascal GPU: the gpu engine uses the fp32 model (Pascal is slow at fp16)")
     else:
         check(None, "No NVIDIA GPU found: the lite engine (CPU) is the one for this machine")
 
@@ -590,33 +611,25 @@ def cmd_doctor(args):
             check(None, f"{engine}: not installed{tag}  (kokoro-reader setup --engine {engine})")
             continue
         if engine == "lite":
-            found = models.lite_precisions_present()
+            found = models.precisions_present()
             check(bool(found), f"lite: installed, models: {', '.join(found) or 'none'}{tag}",
                   "Download them: kokoro-reader setup --engine lite")
             for p in found:
-                bad = models.verify("lite", p)
+                bad = models.verify(p)
                 check(not bad, f"  {p} model files: checksums " + ("OK" if not bad else "WRONG: " + ", ".join(bad)),
-                      f"Delete them (kokoro-reader cache clear --engine lite) and run setup again")
+                      "Delete them (kokoro-reader cache clear) and run setup again")
         else:
-            probe = subprocess.run(
-                [str(env_python("gpu")), "-c",
-                 "import torch; print(torch.__version__, torch.cuda.is_available(), "
-                 "getattr(torch.backends,'mps',None) is not None and torch.backends.mps.is_available())"],
-                capture_output=True, text=True, timeout=120)
-            parts = probe.stdout.split()
-            if probe.returncode != 0 or len(parts) != 3:
-                check(False, "gpu: installed but PyTorch doesn't load", "Reinstall: kokoro-reader setup --engine gpu")
+            used = gpu_probe()
+            if used is None:
+                check(False, "gpu: installed but ONNX Runtime doesn't load", "Reinstall: kokoro-reader setup --engine gpu")
+            elif used == "no-model":
+                check(None, f"gpu: installed{tag}; the fp32 model downloads on first start")
             else:
-                device = "CUDA" if parts[1] == "True" else "MPS" if parts[2] == "True" else "CPU only"
-                check(device != "CPU only" or not gpus, f"gpu: installed, PyTorch {parts[0]}, device {device}{tag}",
-                      "PyTorch can't see the GPU: update the NVIDIA driver, then run setup again")
-                todo = models.missing("gpu")
-                if todo:
-                    check(None, f"  model files: {len(todo)} to download (setup or the first start does it)")
-                else:
-                    bad = models.verify("gpu")
-                    check(not bad, f"  model files: checksums " + ("OK" if not bad else f"WRONG for {len(bad)} file(s)"),
-                          "Delete them (kokoro-reader cache clear --engine gpu) and run setup again")
+                check(used == "CUDAExecutionProvider" or not gpus, f"gpu: installed, ONNX Runtime runs on {used}{tag}",
+                      "CUDA isn't usable: update the NVIDIA driver (535 or newer), then run setup again")
+                bad = models.verify("fp32")
+                check(not bad, "  fp32 model files: checksums " + ("OK" if not bad else "WRONG: " + ", ".join(bad)),
+                      "Delete them (kokoro-reader cache clear) and run setup again")
 
     print(f"\nModel files: {models.data_dir() / 'models'}")
     print("\nDocker (optional)")
@@ -693,30 +706,69 @@ def cmd_benchmark(args):
 # ------------------------------------------------------------------ cache
 
 def cmd_cache(args):
-    root = models.data_dir() / "models"
-    engines = [args.engine] if getattr(args, "engine", None) else list(models.ENGINES)
+    size = models.disk_usage()
     if args.action == "clear":
-        size = sum(models.disk_usage(e) for e in engines)
         if not size:
             info("Nothing to delete.")
             return 0
-        if not args.yes:
-            answer = input(f"Delete {size / 1e6:.0f} MB of model files ({', '.join(engines)})? "
-                           "They download again when needed. [y/N] ")
-            if answer.strip().lower() not in ("y", "yes"):
-                info("Kept them.")
-                return 0
-        for e in engines:
-            freed = models.clear(e)
-            if freed:
-                ok(f"Deleted the {e} model files ({freed / 1e6:.0f} MB)")
+        if not args.yes and not confirm(f"Delete {size / 1e6:.0f} MB of model files? They download again when needed."):
+            info("Kept them.")
+            return 0
+        ok(f"Deleted the model files ({models.clear() / 1e6:.0f} MB)")
         return 0
-    print(f"Model files: {root}")
-    for e in engines:
-        size = models.disk_usage(e)
-        detail = f" ({', '.join(models.lite_precisions_present())})" if e == "lite" and size else ""
-        print(f"  {e:5} {size / 1e6:7.0f} MB{detail}")
+    present = models.precisions_present()
+    print(f"Model files: {models.model_dir()}")
+    print(f"  {size / 1e6:.0f} MB" + (f" ({', '.join(present)})" if present else ""))
     print(DIM("Change the folder with KOKORO_DATA_DIR. Free the space: kokoro-reader cache clear"))
+    return 0
+
+
+def confirm(question: str) -> bool:
+    return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+
+
+def folder_size(path: Path) -> int:
+    if not path.exists():
+        return 0
+    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file() and not f.is_symlink())
+
+
+def cmd_uninstall(args):
+    """Remove everything kokoro-reader added to this computer (not the repo itself)."""
+    if health(int(setting(args, "port", "KOKORO_PORT", 8880))) or read_state():
+        cmd_stop(args)
+    targets = [(models.data_dir(), "model files"), (ENV_DIRS["lite"].parent, "lite engine"),
+               (ENV_DIRS["gpu"].parent, "gpu engine"), (RUN_DIR, "logs and state")]
+    targets = [(p, label, folder_size(p)) for p, label in targets if p.exists()]
+    docker = []
+    if shutil.which("docker"):
+        images = subprocess.run(["docker", "images", "-q", "kokoro-reader"], capture_output=True, text=True).stdout.split()
+        volume = subprocess.run(["docker", "volume", "ls", "-q", "--filter", "name=kokoro-reader_kokoro-data"],
+                                capture_output=True, text=True).stdout.split()
+        docker = [("image", i) for i in images] + [("volume", v) for v in volume]
+    if not targets and not docker:
+        ok("Nothing to remove.")
+        return 0
+    print("This removes:")
+    for path, label, size in targets:
+        print(f"  {label:16} {size / 1e6:8.0f} MB  {path}")
+    for kind, name in docker:
+        print(f"  Docker {kind:9} {name}")
+    print(DIM("Not removed: this folder (the code), the Chrome extension, uv itself."))
+    if not args.yes and not confirm("Remove all of it?"):
+        info("Nothing removed.")
+        return 0
+    freed = 0
+    for path, label, size in targets:
+        shutil.rmtree(path, ignore_errors=True)
+        freed += size
+        ok(f"Removed {label}")
+    for kind, name in docker:
+        subprocess.run(["docker", "rmi" if kind == "image" else "volume", *(["rm"] if kind == "volume" else []), name],
+                       capture_output=True)
+        ok(f"Removed Docker {kind} {name}")
+    ok(f"Freed {freed / 1e9:.1f} GB" + (" plus the Docker items" if docker else "")
+       + ". Optional: `uv cache clean` frees uv's download cache.")
     return 0
 
 
@@ -735,14 +787,14 @@ def build_parser():
 
     s = add("setup", cmd_setup, "install an engine (one time)")
     s.add_argument("--engine", choices=["auto", "gpu", "lite"], default="auto")
-    s.add_argument("--precision", choices=PRECISIONS, help="lite model: fp16 (default), int8 (smallest), fp32")
+    s.add_argument("--precision", choices=PRECISIONS, help="model: lite fp16 (default), int8 (smallest), fp32; gpu fp32")
 
     s = add("start", cmd_start, "start the server in the background")
     s.add_argument("--engine", choices=["auto", "gpu", "lite"], help="default auto: gpu if this machine has one and it's installed")
     s.add_argument("--docker", action="store_true", help="run in Docker instead")
     s.add_argument("--host", help="default 127.0.0.1 (this computer only); anything else needs --api-key")
     s.add_argument("--api-key", help="require this key from clients (KOKORO_API_KEY)")
-    s.add_argument("--precision", choices=PRECISIONS, help="lite engine model")
+    s.add_argument("--precision", choices=PRECISIONS, help="model file (lite default fp16, gpu fp32)")
     s.add_argument("--foreground", action="store_true", help="run in this terminal (Ctrl+C stops it)")
 
     add("stop", cmd_stop, "stop the server and free its memory and port")
@@ -754,8 +806,9 @@ def build_parser():
     s.add_argument("--api-key")
     s = add("cache", cmd_cache, "show or delete the downloaded model files")
     s.add_argument("action", nargs="?", choices=["show", "clear"], default="show")
-    s.add_argument("--engine", choices=list(models.ENGINES))
     s.add_argument("-y", "--yes", action="store_true", help="don't ask before deleting")
+    s = add("uninstall", cmd_uninstall, "remove models, engines and Docker images to free all the space")
+    s.add_argument("-y", "--yes", action="store_true", help="don't ask first")
     s = add("benchmark", cmd_benchmark, "measure the running server's speed")
     s.add_argument("--runs", type=int, default=3)
     s.add_argument("--label")

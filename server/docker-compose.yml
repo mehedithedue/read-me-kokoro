@@ -25,7 +25,6 @@ x-server: &server
     DEFAULT_VOICE: ${DEFAULT_VOICE:-af_heart}
     MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS: ${MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS:-300}
     API_LOG_LEVEL: ${API_LOG_LEVEL:-INFO}
-    XDG_CACHE_HOME: /data/cache  # e.g. PyTorch's compiled CUDA kernels: kept between restarts
   security_opt:
     - no-new-privileges:true
   read_only: true            # only /data (volume) and /tmp are writable

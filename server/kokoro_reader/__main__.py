@@ -33,12 +33,11 @@ def parse_args(argv=None):
     p.add_argument("--host", default=env("KOKORO_HOST", "127.0.0.1"))
     p.add_argument("--port", type=int, default=int(env("KOKORO_PORT", "8880")))
     p.add_argument("--api-key", default=env("KOKORO_API_KEY"), help="required when --host is not 127.0.0.1")
-    p.add_argument("--device", default=env("KOKORO_DEVICE", "auto"), help="gpu engine: auto|cuda|mps|cpu")
     p.add_argument("--threads", type=int, default=int(env("KOKORO_THREADS", "0") or 0), help="lite engine: CPU threads")
-    p.add_argument("--precision", default=env("KOKORO_LITE_PRECISION", "fp16"), choices=["int8", "fp16", "fp32"],
-                   help="lite engine: model file to load")
+    p.add_argument("--precision", default=None, choices=["int8", "fp16", "fp32"],
+                   help="model file: lite default fp16 (KOKORO_LITE_PRECISION), gpu default fp32")
     p.add_argument("--models-dir", default=env("KOKORO_LITE_MODELS") or None,
-                   help="lite engine: use model files from this folder (default: the per-user data folder)")
+                   help="use model files from this folder (default: the per-user data folder)")
     p.add_argument("--run-mode", default=env("KOKORO_RUN_MODE", "source"), choices=["source", "docker", "app"])
     p.add_argument("--unload-after", type=float, default=float(env("MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS", "300")))
     p.add_argument("--default-voice", default=env("DEFAULT_VOICE", "af_heart"))
@@ -49,9 +48,8 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
-    # PyTorch keeps compiled CUDA kernels there but won't create the parent folders.
-    if os.environ.get("XDG_CACHE_HOME"):
-        os.makedirs(os.path.join(os.environ["XDG_CACHE_HOME"], "torch", "kernels"), exist_ok=True)
+    if args.precision is None:
+        args.precision = env("KOKORO_LITE_PRECISION", "fp16") if args.engine == "lite" else "fp32"
     # Decision: anything wider than this machine needs an explicit host AND a key.
     # Exception: inside a container the server must listen on 0.0.0.0 to be
     # reachable at all; there, *publishing* the port decides who can connect
@@ -71,7 +69,7 @@ def main(argv=None):
     from .engines import create_engine
 
     engine = create_engine(args.engine, models_dir=args.models_dir, threads=args.threads,
-                           device=args.device, precision=args.precision)
+                           precision=args.precision)
     settings = Settings(api_key=args.api_key, run_mode=args.run_mode,
                         default_voice=args.default_voice, unload_after=args.unload_after)
     app = create_app(engine, settings)

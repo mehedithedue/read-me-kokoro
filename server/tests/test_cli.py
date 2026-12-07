@@ -45,13 +45,32 @@ def test_auto_prefers_the_machine_best_engine(monkeypatch):
     assert cli.pick_engine("lite") == "lite"  # explicit choice is kept
 
 
-def test_lite_precision_uses_what_is_downloaded(monkeypatch):
+def test_precision_per_engine(monkeypatch):
     monkeypatch.delenv("KOKORO_LITE_PRECISION", raising=False)
-    monkeypatch.setattr(cli.models, "lite_precisions_present", lambda: ["int8"])
-    assert cli.lite_precision(args_for(["start"])) == "int8"
-    monkeypatch.setattr(cli.models, "lite_precisions_present", lambda: [])
-    assert cli.lite_precision(args_for(["start"])) == "fp16"
-    assert cli.lite_precision(args_for(["start", "--precision", "fp32"])) == "fp32"
+    monkeypatch.setattr(cli.models, "precisions_present", lambda: ["int8"])
+    assert cli.engine_precision(args_for(["start"]), "lite") == "int8"  # what's downloaded
+    monkeypatch.setattr(cli.models, "precisions_present", lambda: [])
+    assert cli.engine_precision(args_for(["start"]), "lite") == "fp16"
+    assert cli.engine_precision(args_for(["start", "--precision", "fp32"]), "lite") == "fp32"
+    assert cli.engine_precision(args_for(["start"]), "gpu") == "fp32"  # Pascal is slow at fp16
+
+
+def test_uninstall_asks_and_removes_only_our_folders(monkeypatch, tmp_path):
+    data, lite, run = tmp_path / "data", tmp_path / ".lite", tmp_path / ".run"
+    for d in (data / "models" / "onnx", lite / "venv", run):
+        d.mkdir(parents=True)
+        (d / "f").write_bytes(b"x" * 10)
+    monkeypatch.setenv("KOKORO_DATA_DIR", str(data))
+    monkeypatch.setattr(cli, "ENV_DIRS", {"lite": lite / "venv", "gpu": tmp_path / ".gpu" / "venv"})
+    monkeypatch.setattr(cli, "RUN_DIR", run)
+    monkeypatch.setattr(cli, "health", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "read_state", lambda: None)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)  # no docker
+    monkeypatch.setattr("builtins.input", lambda q: "n")
+    assert cli.main(["uninstall"]) == 0 and data.exists()  # said no: nothing removed
+    assert cli.main(["uninstall", "-y"]) == 0
+    assert not data.exists() and not lite.exists() and not run.exists()
+    assert (tmp_path / "f").exists() is False and tmp_path.exists()
 
 
 def test_stale_state_is_not_our_process(tmp_path, monkeypatch):

@@ -16,7 +16,7 @@ class Engine(ABC):
     precision: str = ""   # model weights: "fp32", "int8", ...
 
     def __init__(self):
-        self.device = "cpu"  # "cuda" | "mps" | "cpu", set when loaded
+        self.device = "cpu"  # "cuda" | "cpu", set when loaded
 
     @property
     @abstractmethod

@@ -51,7 +51,7 @@ class LiteEngine(Engine):
 
         for f in self.files():
             if not f.exists():
-                raise FileNotFoundError(f"Missing {f}. Run: ./server/kokoro.sh setup-lite {self.precision}")
+                raise FileNotFoundError(f"Missing {f}. Run: kokoro-reader setup --engine lite --precision {self.precision}")
         options = ort.SessionOptions()
         options.intra_op_num_threads = self.threads
         options.inter_op_num_threads = 1

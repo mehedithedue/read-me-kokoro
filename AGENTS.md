@@ -15,21 +15,22 @@ project: code quality, docs and commit history matter.
 
 | Engine | Where it runs | Code |
 |---|---|---|
-| GPU | Local server, PyTorch + CUDA (Kokoro-FastAPI) | `server/kokoro.sh` (venv/docker modes) |
+| GPU | Local server, PyTorch (official `kokoro`), CUDA/MPS | `server/kokoro_reader/engines/gpu.py` |
 | Lite | Local server, ONNX Runtime on CPU, fp16 (or int8/fp32) model | `server/kokoro_reader/engines/lite.py` |
 | Browser | Inside Chrome (kokoro-js), WebGPU then WASM | `extension/engines/`, `extension/vendor/` |
 
-Every run mode must keep working: lite, GPU venv, GPU Docker, browser.
+Every run mode must keep working: lite, gpu, Docker, legacy Kokoro-FastAPI venv, browser.
 
 ## Commands
 
 ```bash
 npm test                          # JS unit tests (node:test, no dependencies)
 npm run lint                      # syntax, manifest refs, no secrets/audio/weights tracked
-./server/kokoro.sh setup-lite [fp16|int8|fp32]   # one-time lite install (~380 MB, no sudo)
-./server/kokoro.sh start [lite|venv|docker] [--cpu]
-./server/kokoro.sh stop           # must free RAM, VRAM and the port
-./server/kokoro.sh status
+./kokoro-reader setup [--engine auto|gpu|lite]   # one-time install, no sudo
+./kokoro-reader start [--engine auto|gpu|lite] [--docker]
+./kokoro-reader stop              # must free RAM, VRAM and the port
+./kokoro-reader status | doctor | logs -f | voices | benchmark
+./server/kokoro.sh ...            # thin wrapper (+ legacy Kokoro-FastAPI venv mode)
 ./server/scripts/test-tts.sh      # smoke-test whichever server is running
 (cd server && uv run pytest)      # server unit tests (fake engine, no model)
 (cd server && KOKORO_TEST_URL=http://127.0.0.1:8880 uv run pytest tests/test_contract.py)  # API contract, any server
@@ -49,7 +50,8 @@ extension/          MV3 Chrome extension, plain JS, NO build step
   vendor/           bundled third-party JS/WASM; checksums + licenses in vendor/README.md
   lib/              pure logic (textCleaner, chunker, textLocator, settings, engines), unit-tested
   config/siteSelectors.js   where AI chat sites put their replies
-server/             kokoro.sh, lite/, docker-compose.*.yml, scripts/
+kokoro-reader(.cmd) CLI launchers (stdlib Python, any OS)
+server/             kokoro_reader/ (app, engines, cli), tests/, kokoro.sh, docker-compose.*.yml, scripts/
 tests/              node:test files for extension/lib
 tools/              lint.mjs, make-icons.py
 docs/               architecture, server guide, benchmarks, learning notes
@@ -102,7 +104,9 @@ first.
 - **Resources:** load models lazily, unload when idle, and make `stop` free
   everything (process groups, verify port + GPU memory afterwards).
 - **Never write audio to disk.** Audio streams through memory only.
-- Python: standard library first; pin exact versions in requirements files.
+- Python: standard library first; pin exact versions (`server/pyproject.toml` + `uv.lock`).
+- `server/kokoro_reader/cli.py` must stay **standard library only and Python 3.9+**:
+  it runs before anything is installed, on Linux, macOS and Windows.
 
 ## Testing notes and gotchas
 

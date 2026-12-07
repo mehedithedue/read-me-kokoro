@@ -15,6 +15,7 @@ Usage: python3 server/scripts/benchmark.py [--url http://127.0.0.1:8880] [--runs
 import argparse
 import http.client
 import json
+import os
 import statistics
 import time
 from urllib.parse import urlparse
@@ -38,7 +39,10 @@ def measure(url, text, voice):
                        "response_format": "pcm", "stream": True})
     t0 = time.perf_counter()
     conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=120)
-    conn.request("POST", "/v1/audio/speech", body, {"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if os.environ.get("KOKORO_API_KEY"):  # protected server (VPS)
+        headers["Authorization"] = "Bearer " + os.environ["KOKORO_API_KEY"]
+    conn.request("POST", "/v1/audio/speech", body, headers)
     resp = conn.getresponse()
     if resp.status != 200:
         raise SystemExit(f"server answered {resp.status}: {resp.read()[:200]!r}")

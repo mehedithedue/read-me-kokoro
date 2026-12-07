@@ -1,0 +1,17 @@
+#!/bin/sh
+# kokoro-reader: the Kokoro Reader server command, run from this folder.
+#   ./kokoro-reader setup     ./kokoro-reader start     ./kokoro-reader --help
+# Needs Python 3.9+ (or uv, which brings its own Python).
+DIR=$(cd "$(dirname "$0")" && pwd)
+export PYTHONPATH="$DIR/server${PYTHONPATH:+:$PYTHONPATH}"
+for py in python3 python; do
+  if command -v "$py" >/dev/null 2>&1 &&
+     "$py" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+    exec "$py" -m kokoro_reader.cli "$@"
+  fi
+done
+if command -v uv >/dev/null 2>&1; then
+  exec uv run --no-project -q --python 3.12 python -m kokoro_reader.cli "$@"
+fi
+echo "kokoro-reader needs Python 3.9+ or uv: https://docs.astral.sh/uv/getting-started/installation/" >&2
+exit 1

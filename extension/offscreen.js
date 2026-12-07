@@ -200,7 +200,7 @@ function finish(s) {
 
 function describeError(err, s) {
   if (s.engine === 'server' && err instanceof TypeError) {
-    return `Can't reach the Kokoro server at ${s.serverUrl}. Start it with: ./server/kokoro.sh start (or set Engine to Auto to use the in-browser engine)`;
+    return `Can't reach the Kokoro server at ${s.serverUrl}. Start it with: ./kokoro-reader start (or set Engine to Auto to use the in-browser engine)`;
   }
   if (s.engine === 'browser' && /fetch|network/i.test(err.message)) {
     return 'Could not download the voice model (first use needs internet, ~325 MB).';

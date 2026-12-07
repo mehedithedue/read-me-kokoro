@@ -28,7 +28,7 @@ gpu = [
 ]
 
 [project.scripts]
-kokoro-reader = "kokoro_reader.__main__:main"
+kokoro-reader = "kokoro_reader.cli:main"
 
 [build-system]
 requires = ["hatchling"]

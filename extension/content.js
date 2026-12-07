@@ -8,19 +8,19 @@
   if (window.__kokoroReaderLoaded) return; // guard against double injection
   window.__kokoroReaderLoaded = true;
 
-  const { cleanText, chunkText, tokenize, locateChunks, WORD, CODE_BLOCK_SPOKEN } = globalThis.KokoroText;
+  const { cleanText, chunkText, tokenize, locateChunks, WORD, CODE_BLOCK_SPOKEN, SECTION_BREAK } = globalThis.KokoroText;
   const { DEFAULTS, HIGHLIGHT_COLORS, SPEEDS, fillVoiceSelect } = globalThis.KokoroSettings;
-  const { findLastAiReply, findAiReplyContaining } = globalThis.KokoroSites;
+  const { findLastAiReply, findAiReplyContaining, findQaParts, isQaArea } = globalThis.KokoroSites;
 
   // idle → loading → playing ⇄ paused → idle   (or error)
   const state = {
     status: 'idle',
     chunks: [],
     index: 0,
-    source: '',      // 'selection' | 'AI reply' | 'page' | 'text field'
+    source: '',      // 'selection' | 'AI reply' | 'Q&A' | 'page' | 'text field'
     words: null,     // { pos: [{node,start,end}] } — page words, for highlighting
     locs: [],        // per chunk: { start, end } word indexes, or null
-    root: null,
+    roots: [],       // the element(s) the text came from, in reading order
     clip: null,
     engineLabel: '', // e.g. "Lite · CPU", "Browser · WebGPU"
   };
@@ -43,16 +43,31 @@
     if (sel && !sel.isCollapsed && sel.toString().trim()) {
       const clip = sel.getRangeAt(0).cloneRange();
       const pres = [...document.querySelectorAll('pre')].filter((p) => sel.containsNode(p, true));
-      return { kind: 'selection', text: skipCode(sel.toString(), pres), root: clip.commonAncestorContainer, clip };
+      return { kind: 'selection', text: skipCode(sel.toString(), pres), roots: [clip.commonAncestorContainer], clip };
     }
     // 3. On AI chat sites: the newest assistant reply
     const reply = findLastAiReply(document, location.hostname);
     if (reply) {
-      return { kind: 'AI reply', text: skipCode(reply.innerText, [...reply.querySelectorAll('pre')]), root: reply };
+      return { kind: 'AI reply', text: skipCode(reply.innerText, [...reply.querySelectorAll('pre')]), roots: [reply] };
     }
-    // 4. Otherwise the main content of the page
+    // 4. On Q&A sites: the question and its answers
+    const qa = qaSource();
+    if (qa) return qa;
+    // 5. Otherwise the main content of the page
     const root = findMainContent();
-    return { kind: 'page', text: skipCode(root.innerText, [...root.querySelectorAll('pre')]), root };
+    return { kind: 'page', text: skipCode(root.innerText, [...root.querySelectorAll('pre')]), roots: [root] };
+  }
+
+  // Title, question and answers as one text, with "Answer 2." before each
+  // answer (spoken only: it isn't on the page, so it simply isn't highlighted).
+  // Section breaks keep every part's sentences apart, so one sentence (and
+  // its highlight) never spans two answers or the votes between them.
+  function qaSource() {
+    const parts = findQaParts(document, location.hostname);
+    if (!parts) return null;
+    const text = parts.map(({ el, label }) =>
+      (label ? `${label}\n` : '') + skipCode(el.innerText, [...el.querySelectorAll('pre')])).join(SECTION_BREAK);
+    return { kind: 'Q&A', text, roots: parts.map((p) => p.el) };
   }
 
   // The element holding the page's main text, so menus, sidebars and
@@ -79,13 +94,17 @@
 
   // "Read from here": the element to read when the user points at `node`.
   function getSourceAt(node) {
+    if (isQaArea(node, location.hostname)) {
+      const qa = qaSource();
+      if (qa) return qa;
+    }
     const reply = findAiReplyContaining(node, location.hostname);
     const main = findMainContent();
     const root = reply || (main.contains(node) ? main : document.body);
     return {
       kind: reply ? 'AI reply' : 'page',
       text: skipCode(root.innerText, [...root.querySelectorAll('pre')]),
-      root,
+      roots: [root],
     };
   }
 
@@ -122,9 +141,16 @@
   // Every visible word under `root` with the text node and offsets it came
   // from, so a chunk's word span can become a DOM Range to highlight.
 
-  function buildWordIndex(root, clip) {
+  function buildWordIndex(roots, clip) {
+    const words = [];
+    const pos = [];
+    for (const root of roots) indexWords(root, clip, words, pos);
+    return words.length ? { words, pos } : null;
+  }
+
+  function indexWords(root, clip, words, pos) {
     const element = root.nodeType === Node.ELEMENT_NODE ? root : root.parentElement;
-    if (!element) return null;
+    if (!element) return;
     const visible = new Map();
     const isVisible = (el) => {
       if (!visible.has(el)) visible.set(el, el.checkVisibility ? el.checkVisibility() : true);
@@ -138,8 +164,6 @@
         return isVisible(parent) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       },
     });
-    const words = [];
-    const pos = [];
     for (let node; (node = walker.nextNode());) {
       const from = clip && node === clip.startContainer ? clip.startOffset : 0;
       const to = clip && node === clip.endContainer ? clip.endOffset : node.data.length;
@@ -150,7 +174,6 @@
         pos.push({ node, start: m.index, end: m.index + m[0].length });
       }
     }
-    return { words, pos };
   }
 
   // ------------------------------------------------------------ highlight
@@ -204,9 +227,9 @@
     }
     state.chunks = chunks;
     state.source = source.kind;
-    state.root = source.root || null;
+    state.roots = source.roots || [];
     state.clip = source.clip || null;
-    state.words = state.root ? buildWordIndex(state.root, state.clip) : null;
+    state.words = state.roots.length ? buildWordIndex(state.roots, state.clip) : null;
     state.locs = state.words ? locateChunks(state.words.words, chunks) : [];
 
     let start = 0;

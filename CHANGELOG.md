@@ -7,6 +7,8 @@ and this project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Q&A sites (Stack Overflow, Ask Ubuntu, Super User, Server Fault, MathOverflow and every *.stackexchange.com site): reads the title, the question and each answer in order ("Answer 2, accepted."), and skips votes, comments, menus and sidebars. On a typical page: 30 sentences instead of 111. Alt+click inside an answer starts there.
+- Section breaks in the chunker: a short last sentence is never glued to the next part, so a sentence (and its highlight) never spans two answers.
 - Animated demo at the top of the README (`docs/screenshots/demo.gif`, 120 KB), recorded by `node tools/screenshots.mjs demo` (frames only, never audio).
 
 ## [2.0.0] - 2026-12-07

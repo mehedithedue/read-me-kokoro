@@ -37,6 +37,7 @@ voice model on **your** machine: free, private, and it highlights each sentence 
 ## Features
 
 - 🤖 **Reads the latest AI reply** on ChatGPT, Claude, Gemini, DeepSeek and Perplexity, or the main article on any page
+- 💬 **Q&A sites** (Stack Overflow, Ask Ubuntu, all Stack Exchange): the question and each answer, without votes, comments or sidebars
 - 🖍️ **Sentence highlighting** that follows along
 - ⌨️ **Alt+R** read/pause · **Alt+.** / **Alt+,** next/previous sentence · **Alt+click** a sentence to start there · right-click → *Read with Kokoro*
 - ♿ **Keyboard and screen-reader friendly player**: Space pause, ←/→ sentence, Esc stop; every control is labelled

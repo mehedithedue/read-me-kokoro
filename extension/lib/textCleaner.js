@@ -52,8 +52,18 @@
     t = t.replace(/(^|[^\w_])_(?=\S)([^_\n]*?\S)_(?!\w)/g, '$1$2');
     t = t.replace(/~~(.+?)~~/g, '$1');
 
+    // Symbols AI answers love. Emojis (with skin tones, ZWJ families and
+    // keycaps) are decoration, not words: drop them. Arrows between words
+    // mean "to"; a lone "&" means "and" ("R&D" stays as it is).
+    t = t.replace(/\p{Extended_Pictographic}(?:[\u{1F3FB}-\u{1F3FF}️⃣]|‍\p{Extended_Pictographic})*/gu, '');
+    t = t.replace(/[️⃣]/g, '');
+    t = t.replace(/[ \t]+(?:→|⇒|⟶|->|=>)[ \t]+/g, ' to ');
+    t = t.replace(/[ \t]+&[ \t]+/g, ' and ');
+    t = t.replace(/^[ \t]*[▪▫◦‣∙·✓✗☐☑☒][ \t]*/gm, '');
+
     // Whitespace: collapse runs, keep paragraph breaks (the chunker uses them).
     t = t.replace(/[ \t ]+/g, ' ');
+    t = t.replace(/ +([.,!?;:…])/g, '$1'); // "great 👍." → "great."
     t = t.replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n');
     return t.trim();
   }

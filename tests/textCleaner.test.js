@@ -41,3 +41,39 @@ test('removes citation and footnote markers', () => {
   // but keeps real bracketed words and markdown links
   assert.equal(cleanText('See [the docs](https://x.dev) [optional] part.'), 'See the docs [optional] part.');
 });
+
+// --- symbols common in AI answers ------------------------------------------
+
+test('emojis are dropped, words around them kept', () => {
+  assert.equal(cleanText('✅ Done! 🚀 Ship it 👍🏽'), 'Done! Ship it');
+  assert.equal(cleanText('Family: 👨‍👩‍👧 here'), 'Family: here');
+  assert.equal(cleanText('Step 1️⃣ first'), 'Step 1 first');
+});
+
+test('a line that is only emojis disappears', () => {
+  assert.equal(cleanText('Intro\n🎉🎉🎉\nOutro'), 'Intro\n\nOutro'); // a paragraph break
+});
+
+test('arrows between words are read as "to"', () => {
+  assert.equal(cleanText('Text → speech'), 'Text to speech');
+  assert.equal(cleanText('input -> output'), 'input to output');
+  assert.equal(cleanText('A ⇒ B'), 'A to B');
+});
+
+test('a standalone & is read as "and"', () => {
+  assert.equal(cleanText('Tom & Jerry'), 'Tom and Jerry');
+  assert.equal(cleanText('R&D stays'), 'R&D stays');
+});
+
+test('bullet and check-mark symbols at line start are dropped', () => {
+  assert.equal(cleanText('▪ one\n◦ two\n✓ three\n☐ four'), 'one\ntwo\nthree\nfour');
+});
+
+test('ordinary punctuation and numbers are untouched', () => {
+  assert.equal(cleanText('It costs $1,299 (about 20% more).'), 'It costs $1,299 (about 20% more).');
+});
+
+test('no stray space before punctuation where an emoji was', () => {
+  assert.equal(cleanText('Sounds great 👍.'), 'Sounds great.');
+  assert.equal(cleanText('Wow 🎉, nice !'), 'Wow, nice!');
+});

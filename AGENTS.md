@@ -16,7 +16,7 @@ project: code quality, docs and commit history matter.
 | Engine | Where it runs | Code |
 |---|---|---|
 | GPU | Local server, PyTorch + CUDA (Kokoro-FastAPI) | `server/kokoro.sh` (venv/docker modes) |
-| Lite | Local server, ONNX Runtime on CPU, int8 model | `server/kokoro_reader/engines/lite.py` |
+| Lite | Local server, ONNX Runtime on CPU, fp16 (or int8/fp32) model | `server/kokoro_reader/engines/lite.py` |
 | Browser | Inside Chrome (kokoro-js), WebGPU then WASM | `extension/engines/`, `extension/vendor/` |
 
 Every run mode must keep working: lite, GPU venv, GPU Docker, browser.
@@ -26,11 +26,13 @@ Every run mode must keep working: lite, GPU venv, GPU Docker, browser.
 ```bash
 npm test                          # JS unit tests (node:test, no dependencies)
 npm run lint                      # syntax, manifest refs, no secrets/audio/weights tracked
-./server/kokoro.sh setup-lite     # one-time lite install (~270 MB, no sudo)
+./server/kokoro.sh setup-lite [fp16|int8|fp32]   # one-time lite install (~380 MB, no sudo)
 ./server/kokoro.sh start [lite|venv|docker] [--cpu]
 ./server/kokoro.sh stop           # must free RAM, VRAM and the port
 ./server/kokoro.sh status
 ./server/scripts/test-tts.sh      # smoke-test whichever server is running
+(cd server && uv run pytest)      # server unit tests (fake engine, no model)
+(cd server && KOKORO_TEST_URL=http://127.0.0.1:8880 uv run pytest tests/test_contract.py)  # API contract, any server
 python3 server/scripts/benchmark.py --label "<name>"
 ```
 

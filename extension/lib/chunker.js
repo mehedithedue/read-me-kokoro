@@ -13,6 +13,9 @@
 
   const MIN_CHARS = 40;
   const MAX_CHARS = 250;
+  // Put between parts that must never share a chunk (e.g. two Q&A answers):
+  // a short last sentence is then not glued to the next part's first one.
+  const SECTION_BREAK = '\f';
 
   // Intl.Segmenter splits after these, but they don't end a sentence.
   const ABBREVIATION = /(?:^|[\s(])(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|Mt|vs|etc|Inc|Ltd|Co|No|Fig|approx|e\.g|i\.e|a\.m|p\.m|U\.S)\.$/i;
@@ -66,6 +69,9 @@
 
   function chunkText(text, { min = MIN_CHARS, max = MAX_CHARS } = {}) {
     if (typeof text !== 'string' || !text.trim()) return [];
+    if (text.includes(SECTION_BREAK)) {
+      return text.split(SECTION_BREAK).flatMap((part) => chunkText(part, { min, max }));
+    }
     const chunks = [];
     let cur = '';
     const flush = () => { if (cur) { chunks.push(cur); cur = ''; } };
@@ -87,7 +93,7 @@
     return chunks;
   }
 
-  const api = { chunkText, splitSentences, MIN_CHARS, MAX_CHARS };
+  const api = { chunkText, splitSentences, MIN_CHARS, MAX_CHARS, SECTION_BREAK };
   root.KokoroText = Object.assign(root.KokoroText || {}, api);
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

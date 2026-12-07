@@ -264,6 +264,8 @@
     }
   }
 
+  const isActive = () => ['playing', 'paused', 'loading'].includes(state.status) && state.chunks.length > 0;
+
   function stopReading() {
     send('stop');
     setStatus('idle');
@@ -290,6 +292,8 @@
         else startReading();
         break;
       case 'stop':     stopReading(); break;
+      case 'next':     if (isActive()) playFrom(state.index + 1); break;
+      case 'prev':     if (isActive()) playFrom(state.index - 1); break;
       case 'hotkey':   ['idle', 'error'].includes(state.status) ? startReading() : togglePause(); break;
       case 'loading':  setStatus('loading'); break;
       case 'progress':
@@ -328,7 +332,7 @@
     const shadow = host.attachShadow({ mode: 'open' });
     const swatches = HIGHLIGHT_COLORS.map((c) =>
       `<button class="swatch${c.value ? '' : ' none'}" data-color="${c.id}" title="${c.label}"
-        style="${c.value ? `background:${c.value}` : ''}">${c.value ? '' : '⊘'}</button>`).join('');
+        aria-label="Highlight: ${c.label}" style="${c.value ? `background:${c.value}` : ''}">${c.value ? '' : '⊘'}</button>`).join('');
 
     shadow.innerHTML = `
       <style>
@@ -387,34 +391,37 @@
         .swatch.none { background: var(--soft); }
         .swatch.on { border-color: var(--fg); }
         label.row { cursor: pointer; }
+        button:focus-visible, select:focus-visible, input:focus-visible, .progress:focus-visible {
+          outline: 2px solid var(--accent); outline-offset: 2px; }
       </style>
       <div class="wrap">
-        <div class="panel" hidden>
+        <div class="panel" role="region" aria-label="Kokoro Reader player" hidden>
           <div class="top">
-            <span class="status"></span>
+            <span class="status" role="status" aria-live="polite"></span>
             <span class="count"></span>
-            <button class="icon gear" title="Options">⚙</button>
-            <button class="icon close" title="Stop and close">✕</button>
+            <button class="icon gear" title="Options" aria-label="Options" aria-expanded="false">⚙</button>
+            <button class="icon close" title="Stop and close (Esc)" aria-label="Stop and close">✕</button>
           </div>
           <div class="engine" title="Which speech engine is reading"></div>
           <div class="sentence"></div>
-          <div class="progress" title="Click to jump"><div class="fill"></div></div>
+          <div class="progress" role="slider" tabindex="0" aria-label="Sentence"
+               title="Click to jump · arrow keys move by sentence"><div class="fill"></div></div>
           <div class="controls">
-            <button class="ctl" data-act="prev" title="Previous sentence">⏮</button>
-            <button class="ctl main" data-act="toggle" title="Pause / resume (Alt+R)">⏸</button>
-            <button class="ctl" data-act="next" title="Next sentence">⏭</button>
-            <button class="ctl" data-act="stop" title="Stop (Alt+Shift+R)">⏹</button>
-            <select class="speed" title="Speed">
+            <button class="ctl" data-act="prev" title="Previous sentence (Alt+,)" aria-label="Previous sentence">⏮</button>
+            <button class="ctl main" data-act="toggle" title="Pause / resume (Alt+R)" aria-label="Pause">⏸</button>
+            <button class="ctl" data-act="next" title="Next sentence (Alt+.)" aria-label="Next sentence">⏭</button>
+            <button class="ctl" data-act="stop" title="Stop (Alt+Shift+R)" aria-label="Stop">⏹</button>
+            <select class="speed" title="Speed" aria-label="Speed">
               ${SPEEDS.map((v) => `<option value="${v}">${v}×</option>`).join('')}
             </select>
           </div>
           <div class="settings" hidden>
             <div class="row"><span>Highlight</span>${swatches}</div>
             <label class="row"><span>Follow</span><input type="checkbox" class="follow"> scroll to the sentence</label>
-            <div class="row"><span>Voice</span><select class="voice"></select></div>
+            <div class="row"><span>Voice</span><select class="voice" aria-label="Voice"></select></div>
           </div>
         </div>
-        <button class="launcher" title="Read with Kokoro (Alt+R)">
+        <button class="launcher" title="Read with Kokoro (Alt+R)" aria-label="Read with Kokoro">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M3 9v6h4l5 5V4L7 9H3z"/>
             <path d="M16.5 12a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>
@@ -455,6 +462,7 @@
     ui.gear.addEventListener('click', () => {
       ui.settings.hidden = !ui.settings.hidden;
       ui.gear.classList.toggle('on', !ui.settings.hidden);
+      ui.gear.setAttribute('aria-expanded', String(!ui.settings.hidden));
       if (!ui.settings.hidden) loadVoices();
     });
     shadow.querySelectorAll('.swatch').forEach((b) =>
@@ -463,6 +471,21 @@
     ui.voice.addEventListener('change', async () => {
       await saveSetting({ voice: ui.voice.value });
       if (['playing', 'loading'].includes(state.status)) playFrom(state.index);
+    });
+
+    // Keyboard, while focus is in the player: Space/K pause or resume,
+    // ←/→ previous/next sentence, Esc stop and close. Dropdowns keep their keys.
+    shadow.addEventListener('keydown', (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const tag = e.composedPath()[0]?.tagName;
+      if (tag === 'SELECT' || tag === 'INPUT') return;
+      const act = { Escape: 'close', ' ': 'toggle', k: 'toggle', ArrowLeft: 'prev', ArrowRight: 'next' }[e.key];
+      if (!act || (act === 'toggle' && tag === 'BUTTON')) return; // Space on a button = click it
+      e.preventDefault();
+      e.stopPropagation();
+      if (act === 'close') { stopReading(); ui.panel.hidden = true; ui.launcher.focus(); }
+      else if (act === 'toggle') togglePause();
+      else if (isActive()) playFrom(state.index + (act === 'next' ? 1 : -1));
     });
 
     // Clicking the player must not clear the page selection (so "read
@@ -496,6 +519,11 @@
     u.count.textContent = active && state.chunks.length
       ? `${state.source} · ${state.index + 1}/${state.chunks.length}` : '';
     u.toggle.textContent = status === 'paused' ? '▶' : '⏸';
+    u.toggle.setAttribute('aria-label', status === 'paused' ? 'Resume' : 'Pause');
+    u.progress.setAttribute('aria-valuemin', '1');
+    u.progress.setAttribute('aria-valuemax', String(Math.max(1, state.chunks.length)));
+    u.progress.setAttribute('aria-valuenow', String(state.index + 1));
+    u.progress.setAttribute('aria-valuetext', `Sentence ${state.index + 1} of ${state.chunks.length}`);
     u.prev.disabled = !active || state.index <= 0;
     u.next.disabled = !active || state.index >= state.chunks.length - 1;
     if (active && state.chunks.length) u.sentence.textContent = state.chunks[state.index] || '';
@@ -519,8 +547,10 @@
     ui.speed.value = String(settings.speed);
     ui.follow.checked = settings.followAlong;
     ui.wrap.classList.toggle('left', settings.position === 'left');
-    ui.shadow.querySelectorAll('.swatch').forEach((b) =>
-      b.classList.toggle('on', b.dataset.color === settings.highlight));
+    ui.shadow.querySelectorAll('.swatch').forEach((b) => {
+      b.classList.toggle('on', b.dataset.color === settings.highlight);
+      b.setAttribute('aria-pressed', String(b.dataset.color === settings.highlight));
+    });
     // The 🔊 button can be turned off in the popup; while reading it stays
     // (it doubles as pause/resume).
     ui.launcher.hidden = !settings.showButton && ['idle', 'error'].includes(state.status);

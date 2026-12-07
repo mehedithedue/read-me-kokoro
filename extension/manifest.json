@@ -61,6 +61,18 @@
         "default": "Alt+Shift+R"
       },
       "description": "Stop reading"
+    },
+    "next-sentence": {
+      "suggested_key": {
+        "default": "Alt+Period"
+      },
+      "description": "Skip to the next sentence"
+    },
+    "previous-sentence": {
+      "suggested_key": {
+        "default": "Alt+Comma"
+      },
+      "description": "Go back one sentence"
     }
   },
   "cross_origin_embedder_policy": {

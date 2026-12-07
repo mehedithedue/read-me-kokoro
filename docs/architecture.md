@@ -4,7 +4,7 @@ This document explains how Kokoro Reader works on the inside: every part,
 every process, and what it costs your computer to run. It's written in plain
 English. When a technical word shows up, it gets explained right there.
 
-> **Status (v2, in progress).** v2 added **three engines** behind one API
+> **Status (v2.0.0).** v2 added **three engines** behind one API
 > (GPU, Lite, In-browser), our own server (`server/kokoro_reader/`), the
 > `kokoro-reader` command, and verified model downloads. Those parts are
 > described in **sections 0 and 9–14**. Sections 2–7 describe the original

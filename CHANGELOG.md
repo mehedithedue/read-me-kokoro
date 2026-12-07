@@ -6,7 +6,13 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-06
+
+Three engines behind one API, our own server and Docker images, one command for everything.
+
 ### Added
+- GitHub Actions CI: JS tests + lint, server unit tests, the `kokoro-reader` command on Linux/macOS/Windows (Python 3.9), and the lite image built for amd64 + arm64 and contract-tested.
+- `docs/roadmap.md`: what's next (smaller GPU engine without PyTorch, content rules, side panel, options page, Bangla engine…); FAQ on PyTorch, Docker sizes and Bangla in `docs/engines.md` and the README.
 - `docker/Dockerfile.gpu`: the gpu engine image (PyTorch 2.8 + CUDA 12.6, works on Pascal GTX 10xx and newer), non-root, healthcheck; PyTorch's compiled CUDA kernels are cached on the data volume.
 - `server/docker-compose.yml` with `lite` and `gpu` profiles replaces the two Kokoro-FastAPI compose files; `kokoro-reader start --docker` builds and runs our own images (read-only filesystem, `no-new-privileges`, port on 127.0.0.1 unless `KOKORO_BIND` + an API key are set).
 - `docker/Dockerfile.lite`: the lite engine as a 446 MB image (python:3.12-slim + the locked venv), multi-stage, non-root user (uid 10001), `HEALTHCHECK`, model on a `/data` volume (downloads once, checksum-verified). amd64 tested; every dependency has an arm64 wheel. `.dockerignore` lets only the server package into the build.

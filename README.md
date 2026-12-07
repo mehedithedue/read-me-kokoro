@@ -71,32 +71,34 @@ git clone https://github.com/mehedithedue/kokoro-reader.git
 cd kokoro-reader
 ```
 
-### 2. Install the speech server (one time, ~10 minutes)
+### 2. Install the speech server (one time, no sudo)
 
 ```bash
-sudo apt install -y espeak-ng                      # turns text into pronunciation
-curl -LsSf https://astral.sh/uv/install.sh | sh    # fast Python package manager
+curl -LsSf https://astral.sh/uv/install.sh | sh    # fast Python package manager (Windows: see uv docs)
 # open a new terminal so `uv` is on your PATH, then:
-./server/kokoro.sh setup-venv                      # add --cpu if you have no NVIDIA GPU
-cp server/.env.example server/.env
-sed -i 's/^KOKORO_MODE=docker/KOKORO_MODE=venv/' server/.env
+./kokoro-reader doctor    # checks this computer and recommends an engine
+./kokoro-reader setup     # installs the best engine for it
 ```
 
-`setup-venv` downloads Kokoro-FastAPI, the Python packages (~5 GB with GPU support) and the model. Prefer Docker? See [docs/server-guide.md](docs/server-guide.md#optional-docker-mode).
+`setup` picks **gpu** if you have an NVIDIA or Apple GPU (~6 GB: PyTorch + CUDA), otherwise **lite** (~380 MB, CPU). Force one with `--engine gpu` or `--engine lite`. On Windows use `kokoro-reader.cmd`. No GPU and can't install anything? Skip to step 4 and use the in-browser engine.
 
 ### 3. Start the server
 
 ```bash
-./server/kokoro.sh start              # add --cpu to force CPU
+./kokoro-reader start                 # picks your installed engine
 ./server/scripts/test-tts.sh --play   # optional: you should hear a sentence
 ```
 
 | Command | What it does |
 |---|---|
-| `./server/kokoro.sh start` | Start the server on http://127.0.0.1:8880 |
-| `./server/kokoro.sh stop` | Stop it and free all GPU memory, the port, and leftover temp audio |
-| `./server/kokoro.sh status` | Is it running? Which mode? GPU memory |
-| `./server/kokoro.sh logs` | Follow the server log |
+| `./kokoro-reader start` | Start the server on http://127.0.0.1:8880 (`--engine gpu|lite`, `--docker`, `--port`) |
+| `./kokoro-reader stop` | Stop it and free all memory (RAM, GPU) and the port |
+| `./kokoro-reader status` | Is it running? Which engine? Memory |
+| `./kokoro-reader logs -f` | Follow the server log |
+| `./kokoro-reader doctor` | Check the setup and say how to fix problems |
+| `./kokoro-reader voices` / `benchmark` | List voices / measure speed |
+
+`./server/kokoro.sh` still works (it now calls `kokoro-reader`).
 
 ### 4. Install the extension
 
@@ -153,7 +155,8 @@ kokoro-reader/
 │   ├── config/siteSelectors.js  where AI chat sites put their replies
 │   └── icons/
 ├── server/
-│   ├── kokoro.sh              start / stop / status / logs / setup-venv
+│   ├── kokoro_reader/         the server (gpu + lite engines) and the kokoro-reader CLI
+│   ├── kokoro.sh              old entry point, now calls kokoro-reader
 │   ├── docker-compose.gpu.yml / .cpu.yml
 │   ├── .env.example           settings template (copy to .env)
 │   └── scripts/               check-gpu.sh, test-tts.sh, benchmark.py
@@ -177,13 +180,13 @@ After changing extension code, click ↻ on the extension in `chrome://extension
 
 | Problem | Fix |
 |---|---|
-| Popup says **Server offline** | `./server/kokoro.sh start` |
+| Popup says **Server offline** | `./kokoro-reader start` (or set Engine to Auto to read in the browser) |
 | Nothing happens on a page | Reload the tab (it was open before the extension was installed). Chrome pages (`chrome://…`, Web Store) can't be read |
 | "Kokoro Reader was updated. Please reload this page." | Reload the tab after reloading the extension |
 | First sentence takes ~2 s after a break | Normal: the server freed GPU memory while idle and is reloading the model. Change `MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS` in `server/.env` |
 | No highlight on a site | Some sites re-render their text; reading still works. Check a colour other than ⊘ is picked in ⚙ |
 | Audio sounds garbled or silent (in-browser engine) | Kokoro checks for this and switches to the CPU by itself. Otherwise tick **Force CPU (WASM)**, update your GPU driver, or use a local server |
-| In-browser engine is slow | No WebGPU, so it runs on the CPU: enable WebGPU (see above) or start the Lite server (`./server/kokoro.sh setup-lite && ./server/kokoro.sh start lite`) |
+| In-browser engine is slow | No WebGPU, so it runs on the CPU: enable WebGPU (see above) or start the Lite server (`./kokoro-reader setup --engine lite && ./kokoro-reader start --engine lite`) |
 | Chrome uses a lot of memory | The in-browser model takes ~1.5 GB while loaded: lower **Unload model after** in the popup, or use a local server |
 | More server help | [docs/server-guide.md](docs/server-guide.md) |
 

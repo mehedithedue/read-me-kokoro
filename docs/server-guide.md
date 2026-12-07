@@ -13,16 +13,15 @@ model (by hexgrad) in an OpenAI-compatible HTTP API.
 
 ---
 
-## New shared server (preview)
+## The kokoro-reader server
 
-`server/kokoro_reader/` is the new server both engines share (it becomes
-the default `kokoro-reader` command in a later step). Lite mode already uses
-it. To try the **gpu** engine on it (NVIDIA GPU, ~6 GB download, no sudo):
+`server/kokoro_reader/` is the server both engines share, and the
+`kokoro-reader` command (repo root; `kokoro-reader.cmd` on Windows) installs
+and runs it. The **gpu** engine (NVIDIA or Apple GPU, ~6 GB, no sudo):
 
 ```bash
-cd server
-UV_PROJECT_ENVIRONMENT=.gpu/venv uv sync --frozen --extra gpu   # one time
-.gpu/venv/bin/python -m kokoro_reader --engine gpu              # Ctrl+C to stop
+./kokoro-reader setup --engine gpu    # one time
+./kokoro-reader start --engine gpu
 ```
 
 Run the API tests (no model needed): `cd server && uv run pytest`.
@@ -33,19 +32,19 @@ All commands run from the repository root (`kokoro-reader/`).
 
 | What | Command |
 |---|---|
-| Start (default mode from `server/.env`) | `./server/kokoro.sh start` |
-| Start the light CPU server | `./server/kokoro.sh start lite` |
-| Start without Docker | `./server/kokoro.sh start venv` |
-| Start with Docker | `./server/kokoro.sh start docker` |
-| Start on CPU only | `./server/kokoro.sh start venv --cpu` or `start docker --cpu` |
-| **Stop everything** | `./server/kokoro.sh stop` |
-| Is it running? | `./server/kokoro.sh status` |
-| Watch the logs | `./server/kokoro.sh logs` (Ctrl+C to quit) |
-| One-time lite install (~360 MB, no sudo) | `./server/kokoro.sh setup-lite` (or `setup-lite int8` for the smallest, ~270 MB) |
-| One-time venv install | `./server/kokoro.sh setup-venv` (`--cpu` for CPU-only machines) |
+| One-time install (best engine for this computer) | `./kokoro-reader setup` (`--engine lite` or `--engine gpu` to choose) |
+| Smallest lite install (~290 MB) | `./kokoro-reader setup --engine lite --precision int8` |
+| Start | `./kokoro-reader start` (`--engine gpu|lite`, `--docker`, `--port 8881`) |
+| Start for other computers (VPS) | `./kokoro-reader start --host 0.0.0.0 --api-key <long-random-text>` |
+| **Stop everything** | `./kokoro-reader stop` |
+| Is it running? | `./kokoro-reader status` |
+| Watch the logs | `./kokoro-reader logs -f` (Ctrl+C to quit) |
+| Check the setup | `./kokoro-reader doctor` |
+| Run in this terminal | `./kokoro-reader start --foreground` |
+| Legacy Kokoro-FastAPI (deprecated) | `./server/kokoro.sh setup-venv`, then `./server/kokoro.sh start venv` |
 | Check Docker can see the GPU | `./server/scripts/check-gpu.sh` |
 | Test the running server | `./server/scripts/test-tts.sh` (`--play` to hear it) |
-| Measure speed | `python3 server/scripts/benchmark.py` |
+| Measure speed | `./kokoro-reader benchmark` |
 
 ### What `stop` guarantees
 
@@ -123,9 +122,9 @@ speed, mp3, errors, CORS, API key. Passed on lite (fp16, int8, fp32), the gpu
 engine (with and without a key) and legacy Kokoro-FastAPI (venv).
 
 ```bash
-./server/kokoro.sh setup-lite    # one time
-./server/kokoro.sh start lite    # or set KOKORO_MODE=lite in server/.env
-./server/kokoro.sh stop          # same stop as every mode
+./kokoro-reader setup --engine lite    # one time
+./kokoro-reader start --engine lite
+./kokoro-reader stop
 ```
 
 ## The two Kokoro-FastAPI run modes

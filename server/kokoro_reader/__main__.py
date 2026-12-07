@@ -49,6 +49,9 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
+    # PyTorch keeps compiled CUDA kernels there but won't create the parent folders.
+    if os.environ.get("XDG_CACHE_HOME"):
+        os.makedirs(os.path.join(os.environ["XDG_CACHE_HOME"], "torch", "kernels"), exist_ok=True)
     # Decision: anything wider than this machine needs an explicit host AND a key.
     # Exception: inside a container the server must listen on 0.0.0.0 to be
     # reachable at all; there, *publishing* the port decides who can connect

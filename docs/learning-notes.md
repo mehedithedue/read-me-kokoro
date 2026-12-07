@@ -64,6 +64,8 @@ one or two plain sentences each.
 - **Compose profiles.** One compose file can describe several services and start only the ones whose profile you name (`--profile lite`), instead of keeping near-duplicate files.
 - **A quiet build isn't a stuck build.** Exporting a 10 GB image layer takes minutes of pure disk work with no network traffic; `--progress=plain` shows which step is really running.
 
+- **Run the car, don't download the factory.** For inference you only need a runtime (ONNX Runtime) and the model; a training framework like PyTorch brings gigabytes you never use.
+
 ## In-browser AI
 
 - **WebGPU vs WebAssembly.** WebGPU lets a web page run math on the graphics card; WebAssembly runs compiled code on the CPU. The in-browser engine tries WebGPU first and falls back to WebAssembly.
@@ -89,3 +91,19 @@ one or two plain sentences each.
 3. **Trade-offs.** PCM over MP3: 3× more bytes but ~17% less server CPU and 60 ms faster per sentence, and bytes are free on loopback. For a remote VPS I'd switch to Opus. Local over cloud: privacy, zero cost and no limits, at the price of a one-time ~5 GB install. CPU-only still works at 3× real time.
 4. **Resource discipline.** One command frees everything (process-group kill plus a verification step), the model unloads after 5 idle minutes (850 → 116 MB VRAM), the audio page closes when idle, and highlighting uses the CSS Highlight API instead of mutating the DOM. Every claim is backed by a measurement in the docs.
 5. **What I'd improve next.** Word-level highlighting from the model's timestamps; running Kokoro in the browser with kokoro-js on WebGPU to remove the server; an agentic "summarise then read" mode for very long answers; Firefox support; and Playwright-based extension tests in CI.
+
+## Interview talking points
+
+Short answers to questions this project invites. Each one is backed by code,
+a test or a measurement in this repo.
+
+| Question | Answer in one breath |
+|---|---|
+| What did you build? | A free, private Speechify alternative: a Chrome extension that reads web pages and AI answers aloud with an 82M-parameter voice model running on the user's own computer. |
+| Hardest bug? | A listener pressing Stop left a streaming generator holding the engine lock forever. I moved synthesis to a worker thread with a cancel flag and a bounded queue, and tested it directly because the test client can't simulate a disconnect. |
+| Why three engines? | No single engine is both the fastest and the smallest. GPU (PyTorch) is fastest, Lite (ONNX Runtime) runs on any CPU in ~380 MB, In-browser needs no install. One interface (`load`, `unload`, `voices`, `synthesize`) means the extension doesn't care which answers. |
+| How do you know it works? | 13 API contract tests run against every mode (source, Docker, legacy, GPU, Lite, with and without an API key), plus unit tests and CI on three operating systems. |
+| A decision backed by data? | Lite defaults to fp16, not int8: int8 was *slower* (3.0× vs 3.8× real time) on a CPU without VNNI, and both sounded the same (measured with a DTW log-mel distance). |
+| Security? | Binds to 127.0.0.1; any wider address needs an API key (constant-time compare); CORS only for extensions and localhost; secrets passed by environment, never on the command line; containers run non-root and read-only. |
+| What would you change? | The GPU engine pulls in all of PyTorch (~6 GB) just to run the model. ONNX Runtime on CUDA could cut that to ~1.5–2 GB; it's the first item on the roadmap. |
+| Supply chain? | Every model file is pinned and SHA-256 verified before use; vendored browser libraries have checksums that lint checks; Python deps are locked with uv. |

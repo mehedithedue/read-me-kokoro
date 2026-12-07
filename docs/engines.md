@@ -146,3 +146,31 @@ graphics card and gigabytes of libraries, and the smallest needs no install
 but uses Chrome's memory and is slower. Three engines with one shared
 interface mean everyone gets the best option their computer allows, and
 the extension doesn't care which one is answering.
+
+## Questions people ask
+
+**Why does the GPU engine need PyTorch? Isn't that huge?**
+Yes. PyTorch is like a whole *car factory* when we only want to *drive the
+car*. It's there because the official Kokoro code is written in PyTorch and
+because PyTorch ships NVIDIA's CUDA libraries (most of its ~6 GB). Only the
+GPU engine uses it; **Lite and In-browser never download it.** A smaller GPU
+engine (ONNX Runtime on CUDA, ~1.5–2 GB) is the first item on the
+[roadmap](roadmap.md); the pronunciation helper *misaki* already works
+without PyTorch.
+
+**How big are the Docker images?**
+Lite: **446 MB**. GPU: **10.4 GB** (PyTorch + CUDA again). Both download the
+model once into a Docker volume.
+
+**Can it read Bangla (Bengali)?**
+Not well. Kokoro was trained on 8 languages (English, Spanish, French, Hindi,
+Italian, Portuguese, Japanese, Chinese), and Bangla isn't one of them.
+
+| Option for Bangla | Quality | Private? |
+|---|---|---|
+| Kokoro | poor (foreign accent) | yes |
+| Meta MMS-TTS `mms-tts-ben` | understandable, a bit robotic | yes, runs locally (non-commercial licence) |
+| Microsoft Edge online voices | very natural | no, text goes to Microsoft |
+
+Adding a Bangla engine behind the same API is on the [roadmap](roadmap.md).
+

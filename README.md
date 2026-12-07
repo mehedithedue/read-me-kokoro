@@ -212,6 +212,14 @@ so far it has been tested on Linux.
 **Which languages?** English sounds best (American and British voices). The
 Lite engine also speaks Spanish, French, Hindi, Italian and Portuguese, plus
 Japanese and Mandarin Chinese with simpler (less natural) pronunciation.
+Bangla isn't supported by Kokoro; see [engines.md](docs/engines.md#questions-people-ask).
+
+**Why is the GPU install so big?** It uses PyTorch, which bundles NVIDIA's
+CUDA libraries (~6 GB). Lite and In-browser don't use PyTorch at all. A
+smaller GPU engine is planned ([roadmap](docs/roadmap.md)).
+
+**Docker?** `./kokoro-reader start --docker` builds and runs our own images
+(Lite 446 MB, GPU 10.4 GB): non-root, read-only, port on 127.0.0.1 only.
 
 ## How it compares
 
@@ -228,6 +236,12 @@ Ideas borrowed (re-implemented, not copied) from
 [armand0e/kokoro-reader](https://github.com/armand0e/kokoro-reader) (in-browser WebGPU, progress bar),
 [hareesh-r/kokoro-reader](https://github.com/hareesh-r/kokoro-reader) (Alt+click to start, voice preview) and
 [Read Aloud](https://github.com/Read-Aloud/read-aloud).
+
+## Roadmap
+
+Next up: a smaller GPU engine without PyTorch, smarter reading of tables, code
+and numbers, a side-panel reader, an options page for a remote server, and a
+Bangla engine. Full list: [docs/roadmap.md](docs/roadmap.md).
 
 ## Project structure
 
@@ -246,10 +260,13 @@ kokoro-reader/
 │   ├── kokoro_reader/         HTTP API, gpu + lite engines, CLI, model downloads
 │   ├── tests/                 unit, CLI and API contract tests (pytest)
 │   ├── scripts/               test-tts.sh, benchmark.py, compare_precision.py
+│   ├── docker-compose.yml     Docker, one profile per engine (lite, gpu)
 │   └── kokoro.sh              older entry point, now calls kokoro-reader
+├── docker/                    Dockerfile.lite, Dockerfile.gpu
+├── .github/workflows/         CI: tests, lint, CLI on 3 OSes, lite image (amd64 + arm64)
 ├── tests/                     extension unit tests (node:test)
 ├── tools/                     lint, screenshots, demo page
-└── docs/                      engines, architecture, server guide, benchmarks, learning notes
+└── docs/                      engines, architecture, server guide, benchmarks, roadmap, learning notes
 ```
 
 ## Development

@@ -7,6 +7,17 @@ and this project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Shared server app (`server/kokoro_reader/`, FastAPI): one HTTP API in front of two engines, **lite** (ONNX Runtime, CPU) and **gpu** (the official `kokoro` package on PyTorch, CUDA → Apple MPS → CPU). Same routes for both; a fake-engine test suite (`server/tests/`) checks the API contract.
+- `/health` now reports `engine`, `device`, `model_precision`, `model_loaded`, `run_mode` and `version`, so the player can show e.g. "Lite · CPU · Source".
+- mp3 output (`response_format: "mp3"`, OpenAI's default) next to raw PCM, streamed on both engines.
+- API key (`--api-key` / `KOKORO_API_KEY`, sent as `Authorization: Bearer` or `X-API-Key`). The server refuses to listen beyond 127.0.0.1 without one. CORS only allows browser extensions and localhost.
+- Dependencies pinned in `server/pyproject.toml` + `uv.lock`; the GPU extra pins torch 2.8.0+cu126 (last build with Pascal / GTX 10xx support) and bundles espeak-ng and the spaCy English model, so nothing is installed system-wide.
+
+### Changed
+- Lite mode now runs on the shared app (`python -m kokoro_reader --engine lite`); `server/lite/kokoro_lite.py` and its requirements file are replaced by it. Commands are unchanged.
+
+### Fixed
+- Pressing Stop (closing the connection) mid-sentence frees the engine at once; before, a server could stay busy finishing audio nobody would hear.
 - In-browser engine: Kokoro runs inside Chrome with kokoro-js, on WebGPU if available, otherwise WebAssembly (multi-threaded). Nothing to install; the model (~325 MB) downloads once and is cached.
 - Engine setting (Auto / Local server / In browser). Auto uses the server if it answers, otherwise the in-browser engine; the player shows which one is reading (e.g. "Browser · WebGPU", "Browser · CPU (WASM) · server offline").
 - WebGPU output check (NaN, silence, clipping): on failure Kokoro switches to WASM and remembers it for this device.

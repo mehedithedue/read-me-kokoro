@@ -13,6 +13,20 @@ model (by hexgrad) in an OpenAI-compatible HTTP API.
 
 ---
 
+## New shared server (preview)
+
+`server/kokoro_reader/` is the new server both engines share (it becomes
+the default `kokoro-reader` command in a later step). Lite mode already uses
+it. To try the **gpu** engine on it (NVIDIA GPU, ~6 GB download, no sudo):
+
+```bash
+cd server
+UV_PROJECT_ENVIRONMENT=.gpu/venv uv sync --frozen --extra gpu   # one time
+.gpu/venv/bin/python -m kokoro_reader --engine gpu              # Ctrl+C to stop
+```
+
+Run the API tests (no model needed): `cd server && uv run pytest`.
+
 ## Quick reference
 
 All commands run from the repository root (`kokoro-reader/`).
@@ -68,7 +82,7 @@ automatically (that one sentence takes ~2 s instead of ~0.3 s). Set it to
 ## Lite mode: the small CPU server
 
 For laptops without an NVIDIA GPU, or when you don't want 6 GB of PyTorch
-and CUDA. `server/lite/kokoro_lite.py` is a ~200-line Python server that
+and CUDA. `server/kokoro_reader/` (engine `lite`) is a small Python server that
 answers the same API as Kokoro-FastAPI (`/health`, `/v1/audio/voices`,
 `/v1/audio/speech` with streamed PCM), so the extension works unchanged.
 

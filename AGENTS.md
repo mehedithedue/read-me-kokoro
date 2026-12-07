@@ -16,7 +16,7 @@ project: code quality, docs and commit history matter.
 | Engine | Where it runs | Code |
 |---|---|---|
 | GPU | Local server, PyTorch + CUDA (Kokoro-FastAPI) | `server/kokoro.sh` (venv/docker modes) |
-| Lite | Local server, ONNX Runtime on CPU, int8 model | `server/lite/kokoro_lite.py` |
+| Lite | Local server, ONNX Runtime on CPU, int8 model | `server/kokoro_reader/engines/lite.py` |
 | Browser | Inside Chrome (kokoro-js), WebGPU then WASM | `extension/engines/`, `extension/vendor/` |
 
 Every run mode must keep working: lite, GPU venv, GPU Docker, browser.

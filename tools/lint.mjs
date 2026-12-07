@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
 const ROOT = new URL('..', import.meta.url).pathname;
-const SKIP = new Set(['node_modules', '.git', '.kokoro-fastapi', '.run', '.lite']);
+const SKIP = new Set(['node_modules', '.git', '.kokoro-fastapi', '.run', '.lite', '.gpu', '.venv', '.pytest_cache', '__pycache__']);
 let failures = 0;
 const fail = (msg) => { console.error(`✘ ${msg}`); failures++; };
 

@@ -37,7 +37,7 @@ PID_FILE="$RUN_DIR/kokoro-venv.pid"
 LOG_FILE="$RUN_DIR/kokoro-venv.log"
 EXTRA_FILE="$SRC_DIR/.installed-extra"   # remembers gpu vs cpu install
 
-# lite mode: small ONNX server (server/lite/kokoro_lite.py); its venv and
+# lite mode: small ONNX server (python -m kokoro_reader, engine lite); its venv and
 # model files live in server/.lite (git-ignored).
 LITE_DIR="$SERVER_DIR/.lite"
 LITE_PID_FILE="$RUN_DIR/kokoro-lite.pid"
@@ -151,8 +151,10 @@ cmd_setup_lite() {
   mkdir -p "$LITE_DIR/models"
 
   info "Installing Python packages (~150 MB, CPU only)"
-  [[ -x "$LITE_DIR/venv/bin/python" ]] || uv venv -q --python 3.12 "$LITE_DIR/venv"
-  UV_HTTP_TIMEOUT=120 uv pip install -q --python "$LITE_DIR/venv/bin/python" -r "$SERVER_DIR/lite/requirements.txt"
+  # Installs the kokoro_reader package (server/pyproject.toml, pinned in uv.lock)
+  # with only the lite engine's extras: no PyTorch.
+  (cd "$SERVER_DIR" && UV_PROJECT_ENVIRONMENT="$LITE_DIR/venv" UV_HTTP_TIMEOUT=120 \
+    uv sync -q --frozen --no-dev --extra lite --python 3.12)
 
   local entry name sum file
   for entry in "${LITE_FILES[@]}"; do
@@ -222,7 +224,7 @@ start_lite() {
   # Same reasons as venv mode: own process group for a clean stop.
   (
     export KOKORO_PORT="$PORT" PYTHONUNBUFFERED=1
-    exec setsid "$LITE_DIR/venv/bin/python" "$SERVER_DIR/lite/kokoro_lite.py"
+    exec setsid "$LITE_DIR/venv/bin/python" -m kokoro_reader --engine lite --port "$PORT" --models-dir "$LITE_DIR/models"
   ) >"$LITE_LOG_FILE" 2>&1 </dev/null &
   echo $! > "$LITE_PID_FILE"
 }

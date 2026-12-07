@@ -40,6 +40,13 @@ one or two plain sentences each.
 - **`Intl.Segmenter`** is the browser's built-in sentence splitter. It still needs help with abbreviations like "Dr." and initials.
 - **Chunking for TTS.** About one sentence per request gives the fastest first audio and natural points for highlight, skip and pause.
 
+## Server design
+
+- **One interface, many engines.** The HTTP routes, audio formats, security and idle unload are written once (`app.py`); an engine only has to `load`, `unload`, list `voices` and `synthesize`. Adding an engine can't break the API.
+- **Streaming + disconnects.** With a streamed response, the server must notice when the listener hangs up, or it keeps working (and holding the engine) for nobody. A worker thread that checks a "cancelled" flag between pieces fixes that.
+- **Fail before you send 200.** Once a streaming response starts, the status code is already sent. Making the first audio piece *before* answering means errors become a real HTTP 500.
+- **"Unload" on a GPU** frees the model's VRAM (1.9 GB → 0.1 GB here); the leftover is the CUDA context, which lives as long as the process.
+
 ## In-browser AI
 
 - **WebGPU vs WebAssembly.** WebGPU lets a web page run math on the graphics card; WebAssembly runs compiled code on the CPU. The in-browser engine tries WebGPU first and falls back to WebAssembly.

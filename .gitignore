@@ -47,6 +47,8 @@ Thumbs.db
 server/.kokoro-fastapi/
 server/.run/
 server/.lite/
+server/.gpu/
+server/.venv/
 
 # Python bytecode
 __pycache__/

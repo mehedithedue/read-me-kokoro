@@ -80,6 +80,9 @@ one or two plain sentences each.
 
 ## Engineering practice
 
+- **Accessibility is part of the feature.** A reading tool is used by people with low vision: icon-only buttons need `aria-label`, status changes need a live region, and everything must work from the keyboard.
+- **`\p{Extended_Pictographic}`** matches emojis in JavaScript regexes (with the `u` flag); skin tones, zero-width joiners and keycaps have to be removed with them.
+
 - **AGENTS.md** is a plain Markdown file that AI coding tools read before working on a repo. One shared file (with small pointers for Claude Code and Cursor) keeps every tool following the same rules.
 
 - **Conventional Commits** (`feat:`, `fix:`, `docs:`, `chore:`, `ci:`) make history readable and changelogs easy.

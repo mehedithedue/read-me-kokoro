@@ -26,13 +26,22 @@ dyslexia, low vision or tired eyes. Paid readers send your text to their
 servers. Kokoro Reader uses the open [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
 voice model on **your** machine: free, private, and it highlights each sentence as it reads.
 
+### Why offline, in-browser reading matters
+
+- **Your text stays yours.** What you read is often private: medical results, contracts, work email, your own AI chats. Here it is turned into speech on your device and never uploaded.
+- **Works without internet.** On a plane, on a weak connection, or on a network that blocks cloud services: once the voice model is downloaded, reading still works.
+- **Nothing to install.** The in-browser engine runs inside Chrome, so it also works on school, library and office computers where you can't install programs.
+- **No limits and no cost.** There's no account, no quota and no per-character price, so reading every long answer is free.
+- **Always there when you need it.** For people who rely on listening (dyslexia, low vision, eye strain), a reader that works everywhere and offline is a daily tool, not a luxury.
+
 ## Features
 
 - 🤖 **Reads the latest AI reply** on ChatGPT, Claude, Gemini, DeepSeek and Perplexity, or the main article on any page
 - 🖍️ **Sentence highlighting** that follows along
-- ⌨️ **Alt+R** read/pause · **Alt+click** a sentence to start there · right-click → *Read with Kokoro*
+- ⌨️ **Alt+R** read/pause · **Alt+.** / **Alt+,** next/previous sentence · **Alt+click** a sentence to start there · right-click → *Read with Kokoro*
+- ♿ **Keyboard and screen-reader friendly player**: Space pause, ←/→ sentence, Esc stop; every control is labelled
 - 🎧 **54 voices**, 9 languages, speed 0.75×–2×
-- 🧹 **Clean speech**: skips code blocks and citation marks, doesn't spell out URLs
+- 🧹 **Clean speech**: skips code blocks, citation marks and emojis, reads → as "to", doesn't spell out URLs
 - 🔒 **Private**: no cloud, no tracking; audio is streamed in memory, never saved
 
 ## Choose how it runs

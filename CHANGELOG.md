@@ -6,6 +6,15 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (extension)
+- Next / previous sentence shortcuts: **Alt+.** and **Alt+,** (change them at `chrome://extensions/shortcuts`).
+- Keyboard control in the player: Space or K pause/resume, ←/→ previous/next sentence, Esc stop and close; the progress bar is a focusable slider.
+- Screen-reader support: every player button and colour swatch has a label, the status line is announced, the pause button says Pause/Resume, visible focus rings.
+- Cleaner speech for AI answers: emojis (with skin tones, families, keycaps) are dropped, → / -> / ⇒ are read as "to", a lone & as "and", bullet and check-mark symbols are skipped.
+
+### Fixed (extension)
+- The player's voice list showed only "server offline" when no server was running; it now lists the in-browser engine's voices (Engine: Auto or In browser).
+
 ### Changed
 - **No more PyTorch.** The gpu engine now runs the same ONNX model as lite, on ONNX Runtime's CUDA provider (`engines/onnx.py`, one engine for both). GTX 1060: first audio 0.41 s, 14× real time, 1.4 GB GPU memory (was 1.95 GB), install 2.9 GB (was 6.1 GB), Docker image 5.2 GB (was 10.4 GB). It refuses to start rather than silently falling back to the CPU.
 - English pronunciation on the gpu engine still comes from misaki (with spaCy, no PyTorch); lite uses espeak-ng through misaki's mapping, and is a little faster (4–5× real time).

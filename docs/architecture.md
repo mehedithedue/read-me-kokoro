@@ -4,10 +4,13 @@ This document explains how Kokoro Reader works on the inside: every part,
 every process, and what it costs your computer to run. It's written in plain
 English. When a technical word shows up, it gets explained right there.
 
-> **Status (v0.2.0).** Everything described here is built, measured and
-> tested in Chrome 158: the local server, and the extension with its floating
-> player, sentence highlighting, AI-reply detection, popup and PCM streaming.
-> The optional VPS deployment is still on the roadmap.
+> **Status (v2, in progress).** v2 added **three engines** behind one API
+> (GPU, Lite, In-browser), our own server (`server/kokoro_reader/`), the
+> `kokoro-reader` command, and verified model downloads. Those parts are
+> described in **sections 0 and 9–14**. Sections 2–7 describe the original
+> Kokoro-FastAPI server in detail; it still works as the *legacy* mode, and
+> most of what they explain (streaming, PCM, the model, resources) applies to
+> the new engines too.
 
 All numbers in this document were measured on the development machine unless
 they say *estimate*:
@@ -18,12 +21,13 @@ they say *estimate*:
 | RAM | 32 GB |
 | GPU | NVIDIA GTX 1060 6 GB (Pascal, compute capability 6.1) |
 | OS | Ubuntu 24.04, kernel 7.0, NVIDIA driver 580 |
-| Server | Kokoro-FastAPI v0.10.0 (venv mode) |
+| Server | v2: `kokoro_reader` gpu + lite engines; sections 2–7: Kokoro-FastAPI v0.10.0 (venv mode) |
 
 ---
 
 ## Contents
 
+0. [v2 at a glance: three engines, one API](#0-v2-at-a-glance-three-engines-one-api)
 1. [System topology and high-level architecture](#1-system-topology-and-high-level-architecture)
 2. [Build, install and packaging pipeline](#2-build-install-and-packaging-pipeline)
 3. [Runtime: boot sequence and shutdown](#3-runtime-boot-sequence-and-shutdown)
@@ -32,10 +36,78 @@ they say *estimate*:
 6. [Hardware and PC resource use](#6-hardware-and-pc-resource-use)
 7. [Failure modes, bottlenecks and observability](#7-failure-modes-bottlenecks-and-observability)
 8. [Glossary](#8-glossary)
+9. [Engines: the one interface they share](#9-engines-the-one-interface-they-share)
+10. [The shared server app](#10-the-shared-server-app)
+11. [The kokoro-reader command](#11-the-kokoro-reader-command)
+12. [Model files: where, how, verified](#12-model-files-where-how-verified)
+13. [The in-browser engine](#13-the-in-browser-engine)
+14. [How the extension picks an engine](#14-how-the-extension-picks-an-engine)
 
 ---
 
+## 0. v2 at a glance: three engines, one API
+
+```mermaid
+flowchart LR
+  subgraph Chrome["Chrome"]
+    direction TB
+    CS["content.js<br/>text, player, highlight"]
+    SW["background.js<br/>service worker: routing"]
+    POP["popup<br/>engine, voice, settings"]
+    subgraph OFFD["offscreen document (one per browser)"]
+      OFF["offscreen.js<br/>pickEngine() · gapless playback"]
+      SE["engines/serverEngine.js<br/>HTTP + PCM stream"]
+      BE["engines/browserEngine.js"]
+      WK["browserWorker.js (module worker)<br/>kokoro-js + ONNX Runtime Web<br/>WebGPU → WASM"]
+      OFF --> SE
+      OFF --> BE --> WK
+    end
+    CS <--> SW <--> OFF
+    POP <--> SW
+  end
+
+  subgraph PC["Your PC (127.0.0.1:8880 by default)"]
+    direction TB
+    CLI["kokoro-reader CLI<br/>setup · start · stop · status · doctor"]
+    subgraph SRV["python -m kokoro_reader (one process)"]
+      APP["app.py (FastAPI)<br/>/health · /v1/audio/voices · /v1/audio/speech<br/>API key · CORS · idle unload"]
+      ENG{{"Engine interface<br/>load · unload · voices · synthesize"}}
+      GPU["engines/gpu.py<br/>kokoro + PyTorch<br/>CUDA / MPS / CPU"]
+      LITE["engines/lite.py<br/>kokoro-onnx + ONNX Runtime<br/>CPU, fp16/int8/fp32"]
+      APP --> ENG
+      ENG --> GPU
+      ENG --> LITE
+    end
+    DATA[("~/.local/share/kokoro-reader/models<br/>(per-user data folder)")]
+    CLI -. starts / stops .-> SRV
+    GPU -. reads .-> DATA
+    LITE -. reads .-> DATA
+  end
+
+  SE -->|"POST /v1/audio/speech → raw PCM stream"| APP
+  NET["Hugging Face · GitHub releases<br/>(model files, first use only, SHA-256 checked)"]
+  NET -. download .-> DATA
+  NET -. download, cached by Chrome .-> WK
+```
+
+**The one rule that holds it together:** every engine produces the same thing,
+**24 kHz mono float audio, one sentence at a time**. The server engines send
+it as streamed 16-bit PCM; the in-browser engine hands it straight to the
+player. So the player (`offscreen.js`) has one code path for scheduling,
+highlighting and backpressure, whatever engine answered.
+
+| Engine | Where | Library | Model file | Why it exists |
+|---|---|---|---|---|
+| GPU | local server | PyTorch (`kokoro`, `misaki`) | `kokoro-v1_0.pth` 327 MB | fastest; best English pronunciation |
+| Lite | local server | ONNX Runtime (`kokoro-onnx`) | `kokoro-v1.0.fp16.onnx` 177 MB | any CPU, ~380 MB install |
+| In-browser | Chrome | ONNX Runtime Web (`kokoro-js`) | `model.onnx` (fp32) 325 MB | nothing to install |
+
+The plain-English comparison is in [engines.md](engines.md).
+
 ## 1. System topology and high-level architecture
+
+> This section and sections 2–7 describe the **original** server
+> (Kokoro-FastAPI, now the legacy mode). For v2, see sections 0 and 9–14.
 
 ### The big picture in one sentence
 
@@ -891,3 +963,205 @@ Good candidates for the VPS phase.
 | **Offscreen document** | A hidden extension page that can use DOM APIs like audio playback |
 | **Wheel** | A pre-built Python package file (`.whl`) |
 | **Lockfile** | A file listing exact dependency versions and hashes (`uv.lock`) |
+
+---
+
+## 9. Engines: the one interface they share
+
+`server/kokoro_reader/engines/base.py` defines what an engine must do, and
+nothing more:
+
+| Method | Does |
+|---|---|
+| `load()` | Put the model in memory (RAM or VRAM). Downloads missing files first (section 12). |
+| `unload()` | Free that memory. The next request loads it again. |
+| `voices()` | The voice ids it can speak *on this install*. |
+| `synthesize(text, voice, speed)` | A generator: yields float32 audio pieces as soon as each is ready. |
+
+Everything else (HTTP, formats, security, idle timers) lives in the app, so a
+new engine can't get any of it wrong.
+
+**GPU engine** (`engines/gpu.py`). `KModel` + `KPipeline` from the official
+`kokoro` package. Device: CUDA if PyTorch sees an NVIDIA GPU, else Apple MPS,
+else CPU. One `KPipeline` per language letter, all sharing one model. On load
+it synthesizes "Ready." once, so the first real sentence doesn't pay for
+building the English pipeline (2.5 s → 0.3 s). Voice files are passed as
+paths, so it never contacts Hugging Face at runtime. `voices()` hides
+Japanese/Chinese unless `misaki[ja]`/`misaki[zh]` really import.
+PyTorch is pinned to **2.8.0 + CUDA 12.6**: the last build with kernels for
+Pascal GPUs (GTX 10xx, compute 6.x).
+
+**Lite engine** (`engines/lite.py`). `kokoro-onnx` on an ONNX Runtime CPU
+session: `intra_op_num_threads` = half the cores (all cores measured slower:
+the model is memory-bound), memory arena on (off was 25% slower). Its
+`create_stream` is an async generator; the engine drives it on a private
+event loop so the app sees a plain generator. Pronunciation comes from
+espeak-ng, bundled by `espeakng-loader`. Three precisions; fp16 is default
+because int8 is *slower* on CPUs without VNNI ([benchmarks](benchmarks.md)).
+
+## 10. The shared server app
+
+`server/kokoro_reader/app.py`, FastAPI on uvicorn.
+
+**Routes.** `GET /health` (engine, device, precision, model_loaded, run_mode,
+version), `GET /v1/audio/voices` (`id`, `name`, `language`),
+`POST /v1/audio/speech` (OpenAI-shaped: `input`, `voice`, `speed` 0.5–2,
+`response_format` `pcm`|`mp3`, `stream`).
+
+**One request, inside the server:**
+
+```mermaid
+sequenceDiagram
+  participant X as Extension
+  participant A as app.py (event loop)
+  participant J as SynthesisJob (worker thread)
+  participant E as Engine
+  X->>A: POST /v1/audio/speech
+  A->>A: validate (empty? too long? format? voice?)
+  A->>J: start thread
+  J->>J: take the engine lock
+  J->>E: synthesize(text)
+  E-->>J: piece 1 (float32)
+  J-->>A: queue ← encoded piece 1
+  A->>A: first piece OK? then send 200 + headers
+  A-->>X: piece 1
+  loop until done
+    E-->>J: piece n
+    J-->>A: queue (max 4: backpressure)
+    A-->>X: piece n
+  end
+  Note over X,A: listener presses Stop → connection closes
+  A->>J: cancel flag
+  J->>J: stops after the current piece, releases the lock
+```
+
+Why it's built like that:
+
+- **One synthesis at a time** (a lock): one sentence already uses the whole
+  GPU or all the CPU threads; running two would make both slower.
+- **A worker thread + a cancel flag**: a streaming generator that holds a lock
+  is never closed when the client disconnects. That bug hung the server; the
+  thread now checks `cancel` between pieces.
+- **First piece before the 200**: once streaming starts the status code is
+  sent; producing the first piece first turns failures into real HTTP 500s.
+- **Small queue (4 pieces)**: if the listener is slow, the engine waits
+  instead of filling memory.
+- **Idle unload**: a watcher thread unloads the model after
+  `MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS` (300). GPU: 1.9 GB → 0.1 GB VRAM.
+- **Shutdown**: uvicorn gets 3 s to close open streams, then exits, so a
+  paused listener can't keep the process (and its VRAM) alive.
+
+**Security.** Binds `127.0.0.1`. Any other host is refused unless an API key
+is set (`Authorization: Bearer` or `X-API-Key`, compared in constant time;
+`/health` stays open for monitoring). CORS allows only `chrome-extension://`
+origins and localhost, so a random website can't use your server.
+
+**Encoding.** `audio.py`: float32 → 16-bit PCM (what the extension uses), or
+mp3 via LAME (`lameenc`) at 64 kbit/s, encoded piece by piece so it streams.
+
+## 11. The kokoro-reader command
+
+`server/kokoro_reader/cli.py`, launched by `./kokoro-reader` /
+`kokoro-reader.cmd`. Standard library only and Python 3.9+, because it runs
+**before** anything is installed.
+
+```mermaid
+flowchart TD
+  S["kokoro-reader setup"] --> UV["uv sync --extra gpu|lite<br/>into server/.gpu|.lite/venv<br/>(retries, one download at a time on failure)"]
+  UV --> M["models.ensure(): download + verify"]
+  ST["kokoro-reader start"] --> H{"/health answers?"}
+  H -- yes --> R["already running"]
+  H -- no --> P{"port free?"}
+  P -- no --> E1["error: port used"]
+  P -- yes --> A["--engine auto: GPU if NVIDIA/Apple GPU<br/>and installed, else lite"]
+  A --> L["spawn python -m kokoro_reader<br/>own process group / session<br/>API key via env, log to .run/server.log"]
+  L --> W{"healthy before it exits?"}
+  W -- yes --> OK["✔ up (engine, device, precision)"]
+  W -- no --> T["show last log lines, exit 1"]
+```
+
+- **State** in `server/.run/server.json` (pid, engine, port). `stop` checks the
+  pid still runs `kokoro_reader` (pids get reused), sends SIGTERM to the whole
+  process group, waits 15 s, then SIGKILL; on Windows `taskkill /T /F`.
+- **Zombies**: while waiting for `/health`, it checks the child with
+  `poll()`. A crashed child stays a zombie until reaped, and `kill(pid, 0)`
+  would wrongly say it's alive.
+- `doctor` checks Python, uv, disk, GPU/driver/compute capability, both
+  engines (PyTorch sees CUDA, model checksums), Docker + NVIDIA toolkit and
+  the port, with one fix per problem.
+- `server/kokoro.sh` is now a thin wrapper around it (plus the legacy venv mode).
+
+## 12. Model files: where, how, verified
+
+`server/kokoro_reader/models.py` + `models.json`.
+
+| OS | Folder |
+|---|---|
+| Linux | `$XDG_DATA_HOME/kokoro-reader` (default `~/.local/share/kokoro-reader`) |
+| macOS | `~/Library/Application Support/kokoro-reader` |
+| Windows | `%LOCALAPPDATA%\kokoro-reader` |
+| Docker / custom | `KOKORO_DATA_DIR` |
+
+- **Manifest**: every file both engines need, with size and SHA-256. GPU
+  files are pinned to one Hugging Face commit; lite files to one GitHub
+  release. Regenerate with `server/scripts/make_manifest.py`.
+- **Download**: into `name.<pid>.part`, retried 5×, then size + SHA-256 are
+  checked before the rename, so a broken download is never used.
+- **Reuse**: files from before v2 (`server/.lite/models`, moved) or the
+  Hugging Face cache (copied, since other tools share it) are used instead of
+  downloading again.
+- **Cheap vs full check**: starting checks sizes only (instant);
+  `doctor` re-hashes everything.
+- `kokoro-reader cache` shows sizes; `cache clear` deletes (asks first).
+
+## 13. The in-browser engine
+
+```mermaid
+flowchart LR
+  OFF["offscreen.js"] -- "ensure(), synthesize()" --> BE["browserEngine.js<br/>serial queue, idle timer"]
+  BE -- "postMessage: probe / load / generate" --> WK["browserWorker.js<br/>(module worker)"]
+  WK --> KJ["kokoro.web.js<br/>kokoro-js 1.2.1 + Transformers.js + eSpeak NG (wasm)"]
+  KJ --> ORT["ONNX Runtime Web 1.22<br/>WebGPU (JSEP) or WASM SIMD threads"]
+  WK -- "Float32 audio (transferred, no copy)" --> BE
+  KJ -. "model.onnx + voices,<br/>first use only" .-> HF[("Hugging Face<br/>→ Chrome Cache Storage")]
+```
+
+- **Only one copy, never in tabs.** It lives in the offscreen document's
+  worker. Measured per process: the extension renderer goes 114 MB →
+  1.4–1.9 GB while loaded → 100 MB after the idle unload; the tab's memory
+  doesn't change and the tab never loads kokoro-js or the model.
+- **Vendored, not fetched.** Manifest V3 forbids remote code, so the JS and
+  WASM (~23 MB) ship in `extension/vendor/` with licenses and SHA-256 (lint
+  verifies them). Only the model *data* is downloaded.
+- **Cross-origin isolated** (manifest COOP `same-origin` + COEP
+  `require-corp`) → `SharedArrayBuffer` → multi-threaded WASM:
+  0.6× → 1.4× real time.
+- **Backend choice** (`lib/engines.js` `chooseBrowserBackend`): WebGPU if an
+  adapter exists and the user didn't tick *Force CPU*, else WASM. fp32 weights
+  (q8 was 3× slower in WASM; Pascal can't do fp16 on WebGPU).
+- **Bad-audio check** (`checkAudio`): NaN, silence or >1% clipped samples from
+  WebGPU → switch to WASM, regenerate the sentence, and remember
+  `webgpuBroken` for this device.
+- **Lifecycle**: loaded on first use, `unload()` after the idle time (default
+  5 min; popup setting) terminates the worker. Chrome also closes the
+  offscreen document after ~30 s of silence.
+
+## 14. How the extension picks an engine
+
+`offscreen.js` `pickEngine()` for every Read:
+
+```mermaid
+flowchart TD
+  R["Read pressed"] --> S{"Engine setting"}
+  S -- "In browser" --> B["browser engine"]
+  S -- "Local server" --> H1{"GET /health (0.8 s)"}
+  H1 -- ok --> SV["server engine"]
+  H1 -- no --> ERR["error: how to start the server"]
+  S -- "Auto" --> H2{"GET /health (0.8 s)"}
+  H2 -- ok --> SV
+  H2 -- no --> BO["browser engine<br/>label + ' · server offline'"]
+```
+
+The player then shows a label built from `/health`: `GPU · CUDA · Source`,
+`Lite · CPU · Docker`, `Browser · WebGPU`, `Browser · CPU (WASM)`.
+

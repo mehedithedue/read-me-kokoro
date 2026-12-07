@@ -15,7 +15,7 @@ Reads web pages and AI chat answers aloud with natural voices, running entirely 
 
 No account · no subscription · no character limits · works offline
 
-<img src="docs/screenshots/reading.png" alt="An article being read: the current sentence is highlighted and the floating player shows the controls" width="860">
+<img src="docs/screenshots/demo.gif" alt="Demo: clicking the speaker button starts reading; the highlight moves sentence by sentence while the floating player counts along" width="860">
 
 </div>
 

@@ -6,6 +6,9 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Animated demo at the top of the README (`docs/screenshots/demo.gif`, 120 KB), recorded by `node tools/screenshots.mjs demo` (frames only, never audio).
+
 ## [2.0.0] - 2026-12-07
 
 First public release, as **Read Me, Kokoro**: three engines behind one API (GPU and Lite on ONNX Runtime with no PyTorch, plus in-browser), Docker images, one command for everything, and a keyboard- and screen-reader-friendly player.

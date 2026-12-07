@@ -7,6 +7,7 @@
 //     dark       reading in dark mode
 //     popup      the toolbar popup (engine, voice, speed, in-browser options)
 //     player     just the player, cropped (name it with OUT_NAME)
+//     demo       animated GIF: click the 🔊 button, the highlight moves sentence by sentence (needs ffmpeg)
 //
 // Env: ENGINE=auto|server|browser  FORCE_WASM=1  PROFILE=<chrome profile dir>
 //      (a profile that already has the in-browser model cached saves a 325 MB
@@ -18,6 +19,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -86,6 +88,44 @@ async function startReading(sid) {
   throw new Error('never reached sentence 3');
 }
 
+// Frames as PNGs in a temp folder → one GIF with its own colour palette.
+// Images only: audio plays in the offscreen document and is never recorded.
+async function recordDemo() {
+  const frames = mkdtempSync(join(tmpdir(), 'kokoro-demo-'));
+  const FPS = 6;
+  const t = await open(PAGE_URL, 1280, 800);
+  let n = 0;
+  const frame = async () => {
+    const { data } = await send('Page.captureScreenshot', { format: 'png' }, t.sid);
+    writeFileSync(join(frames, `f${String(n++).padStart(4, '0')}.png`), Buffer.from(data, 'base64'));
+  };
+  const hold = async (seconds) => { for (let i = 0; i < seconds * FPS; i++) { await frame(); await sleep(1000 / FPS); } };
+  await hold(1.5);                                                  // the page, with the 🔊 button
+  await evalIn(t.sid, `${ui}.querySelector('.launcher').click()`);
+  const start = Date.now();                                         // wait for sentence 1 (keep recording)
+  while (!/^Reading/.test(await evalIn(t.sid, `${ui}.querySelector('.status').textContent`))) {
+    if (Date.now() - start > 120000) throw new Error('reading never started');
+    await frame(); await sleep(1000 / FPS);
+  }
+  const reach = async (k) => {                                      // record until sentence k is read
+    while (!new RegExp(`· ${k}/`).test(await evalIn(t.sid, `${ui}.querySelector('.count').textContent`))) {
+      await frame(); await sleep(1000 / FPS);
+      if (Date.now() - start > 180000) throw new Error(`never reached sentence ${k}`);
+    }
+  };
+  await reach(4);
+  await hold(1.5);
+  await evalIn(t.sid, `${ui}.querySelector('[data-act="stop"]').click()`);
+  await send('Target.closeTarget', { targetId: t.targetId });
+  const out = join(OUT_DIR, `${process.env.OUT_NAME || 'demo'}.gif`);
+  const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', join(frames, 'f%04d.png'),
+    '-vf', 'scale=860:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle',
+    '-loop', '0', out], { stdio: 'inherit' });
+  rmSync(frames, { recursive: true, force: true });
+  if (r.status !== 0) throw new Error('ffmpeg failed (is it installed?)');
+  console.log('saved', out, `(${n} frames)`);
+}
+
 try {
   const { id: extId } = await send('Extensions.loadUnpacked', { path: join(ROOT, 'extension') });
   // Settings for the shots (popup page has chrome.storage).
@@ -94,6 +134,10 @@ try {
   await send('Target.closeTarget', { targetId: setup.targetId });
 
   for (const shot of shots) {
+    if (shot === 'demo') {
+      await recordDemo();
+      continue;
+    }
     if (shot === 'popup') {
       const p = await open(`chrome-extension://${extId}/popup/popup.html`, 320, 900);
       await sleep(1500);

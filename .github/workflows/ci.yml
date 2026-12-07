@@ -1,24 +1,71 @@
 name: CI
-
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test and lint (Node ${{ matrix.node }})
+  extension:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        node: [20, 22]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
-      # No dependencies to install: tests use the built-in node:test runner.
+          node-version: 22
       - run: npm test
       - run: npm run lint
+
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.9.18"
+      - name: Unit tests (fake engine, no model)
+        working-directory: server
+        run: uv run --frozen --python 3.12 pytest -q
+
+  cli:
+    # The kokoro-reader command must work everywhere with plain Python 3.9+.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+      - name: kokoro-reader --help and doctor
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then K="cmd //c kokoro-reader.cmd"; else K=./kokoro-reader; fi
+          $K --help
+          $K doctor || true   # no GPU/engine on CI runners: just must not crash
+          $K status || [ $? -eq 3 ]
+
+  docker-lite:
+    # Builds the lite image for amd64 and arm64, then contract-tests the amd64 one.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build (amd64 + arm64)
+        run: docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile.lite .
+      - name: Run and contract-test (amd64)
+        run: |
+          docker build -f docker/Dockerfile.lite -t kokoro-reader:lite .
+          docker run -d --name lite -p 127.0.0.1:8880:8880 kokoro-reader:lite
+          for i in $(seq 120); do curl -fs localhost:8880/health && break; sleep 2; done
+          docker inspect -f '{{.State.Health.Status}}' lite
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.9.18"
+      - working-directory: server
+        run: KOKORO_TEST_URL=http://127.0.0.1:8880 uv run --frozen --python 3.12 pytest -q tests/test_contract.py

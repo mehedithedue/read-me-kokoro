@@ -28,6 +28,7 @@ one or two plain sentences each.
 
 ## Web and Chrome extensions
 
+- **Load unpacked.** Until an extension is on the Chrome Web Store, users install it by pointing Chrome at a local folder (`chrome://extensions` → Developer mode → Load unpacked). The path must be the folder that contains `manifest.json` (`extension/`), not the repo root.
 - **Manifest V3 service workers** are event-driven and get shut down after ~30 s idle. Never keep state in them; treat them as message routers.
 - **Offscreen documents** are hidden extension pages with a DOM. In MV3 they're the only way to play audio from the background. An `AUDIO_PLAYBACK` one closes after 30 s of silence.
 - **Content scripts** run inside web pages but in an isolated JavaScript world. They can't use `import`, so shared code is loaded as plain scripts listed in the manifest.

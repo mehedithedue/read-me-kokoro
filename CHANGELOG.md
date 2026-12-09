@@ -9,6 +9,7 @@ and this project uses [Semantic Versioning](https://semver.org/).
 ### Changed
 - `kokoro-reader setup` (default `auto`): if an NVIDIA GPU is found, it asks before downloading ~2.5 GB of CUDA libraries; answering no (the default) installs lite. Pass `--engine gpu` to skip the question. Non-interactive runs install lite and print how to get the GPU engine.
 - README Quick start: shows `setup`/`start --engine lite` as the recommended path, and GPU as a separate opt-in.
+- README: step-by-step Chrome “Load unpacked” instructions (Developer mode, select the `extension/` folder, pin, shortcuts).
 
 ### Added
 - Q&A sites (Stack Overflow, Ask Ubuntu, Super User, Server Fault, MathOverflow and every *.stackexchange.com site): reads the title, the question and each answer in order ("Answer 2, accepted."), and skips votes, comments, menus and sidebars. On a typical page: 30 sentences instead of 111. Alt+click inside an answer starts there.

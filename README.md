@@ -68,21 +68,43 @@ None of them uses PyTorch: the server engines run on ONNX Runtime and the browse
 
 ## Quick start
 
-**1. Install the extension** (everyone)
+It is **not** on the Chrome Web Store yet. You load the folder from this repo
+(Chrome calls that “unpacked”).
+
+### 1. Get the code
 
 ```bash
 git clone https://github.com/mehedithedue/read-me-kokoro.git
+cd read-me-kokoro
 ```
 
-Open `chrome://extensions` → turn on **Developer mode** → **Load unpacked** → choose `read-me-kokoro/extension`.
-Press **Alt+R** on any page. That's it: with no server it reads in the browser.
+(Or download the ZIP from GitHub → **Code** → **Download ZIP**, then unzip it.)
 
-**2. Optional: a local server** (faster). Needs [uv](https://docs.astral.sh/uv/getting-started/installation/), no sudo.
+### 2. Add the extension in Chrome
+
+1. Open Chrome and go to: `chrome://extensions`
+2. Turn on **Developer mode** (top-right switch).
+3. Click **Load unpacked**.
+4. Select the **`extension`** folder inside this project  
+   (full path looks like `…/read-me-kokoro/extension` — pick that folder, **not** the repo root).
+5. You should see **Read Me, Kokoro** in the list with its icon.
+
+Optional: click the puzzle-piece icon in Chrome’s toolbar → pin **Read Me, Kokoro** so the speaker button stays visible.
+
+### 3. Try it
+
+1. Open any article or ChatGPT / Claude / Gemini page.
+2. Press **Alt+R** (or click the extension icon → Play).  
+   On Linux, if the shortcut does nothing: `chrome://extensions/shortcuts` → set **Read / pause**.
+3. With no server running, it reads **in the browser** (first run downloads the voice model).
+
+### 4. Optional: a local server (faster)
+
+Needs [uv](https://docs.astral.sh/uv/getting-started/installation/), no sudo.
 
 **Lite** (recommended for most people, ~400 MB):
 
 ```bash
-cd read-me-kokoro
 ./kokoro-reader setup --engine lite
 ./kokoro-reader start --engine lite   # http://127.0.0.1:8880; the extension finds it
 ```
@@ -95,6 +117,8 @@ cd read-me-kokoro
 ```
 
 Plain `./kokoro-reader setup` asks before the GPU download if it finds an NVIDIA card; the default answer installs Lite. Windows: use `kokoro-reader.cmd`.
+
+Leave the extension on **Engine: Auto** (popup). When the server is up it uses it; otherwise it stays in-browser.
 
 ## Commands
 

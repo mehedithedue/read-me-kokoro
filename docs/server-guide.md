@@ -33,7 +33,7 @@ All commands run from the repository root (`kokoro-reader/`).
 
 | What | Command |
 |---|---|
-| One-time install (best engine for this computer) | `./kokoro-reader setup` (`--engine lite` or `--engine gpu` to choose) |
+| One-time install | `./kokoro-reader setup` (asks before the ~2.5 GB GPU install; default is lite). Or `--engine lite` / `--engine gpu` to choose. |
 | Smallest lite install (~290 MB) | `./kokoro-reader setup --engine lite --precision int8` |
 | Start | `./kokoro-reader start` (`--engine gpu|lite`, `--docker`, `--port 8881`) |
 | Start for other computers (VPS) | `./kokoro-reader start --host 0.0.0.0 --api-key <long-random-text>` |

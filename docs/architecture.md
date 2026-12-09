@@ -1087,7 +1087,7 @@ flowchart TD
   H -- yes --> R["already running"]
   H -- no --> P{"port free?"}
   P -- no --> E1["error: port used"]
-  P -- yes --> A["--engine auto: GPU if NVIDIA/Apple GPU<br/>and installed, else lite"]
+  P -- yes --> A["--engine auto: prefer GPU if NVIDIA<br/>and installed, else lite"]
   A --> L["spawn python -m kokoro_reader<br/>own process group / session<br/>API key via env, log to .run/server.log"]
   L --> W{"healthy before it exits?"}
   W -- yes --> OK["✔ up (engine, device, precision)"]

@@ -45,6 +45,24 @@ def test_auto_prefers_the_machine_best_engine(monkeypatch):
     assert cli.pick_engine("lite") == "lite"  # explicit choice is kept
 
 
+def test_setup_auto_asks_before_gpu_default_lite(monkeypatch):
+    """auto may detect a GPU, but the ~2.5 GB CUDA install is opt-in (default N → lite)."""
+    monkeypatch.setattr(cli, "best_engine", lambda: "gpu")
+    monkeypatch.setattr(cli, "nvidia_gpus", lambda: [{"name": "NVIDIA T500"}])
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda q: "n")
+    assert cli.setup_engine("auto") == "lite"
+    monkeypatch.setattr("builtins.input", lambda q: "y")
+    assert cli.setup_engine("auto") == "gpu"
+    assert cli.setup_engine("gpu") == "gpu"   # explicit: never ask
+    assert cli.setup_engine("lite") == "lite"
+    monkeypatch.setattr(cli, "best_engine", lambda: "lite")
+    assert cli.setup_engine("auto") == "lite"  # no GPU: no ask
+    monkeypatch.setattr(cli, "best_engine", lambda: "gpu")
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: False)  # CI / piped: no hang
+    assert cli.setup_engine("auto") == "lite"
+
+
 def test_precision_per_engine(monkeypatch):
     monkeypatch.delenv("KOKORO_LITE_PRECISION", raising=False)
     monkeypatch.setattr(cli.models, "precisions_present", lambda: ["int8"])

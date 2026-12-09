@@ -5,6 +5,7 @@ one or two plain sentences each.
 
 ## Running AI models locally
 
+- **Detecting a GPU ≠ wanting a 2.5 GB install.** `nvidia-smi` finding a laptop GPU (even a small T500) used to auto-install CUDA wheels. Large optional downloads should ask, with the default answer installing the small path.
 - **NVIDIA Container Toolkit.** Docker containers can't see the GPU by default. The toolkit adds an `nvidia` runtime that mounts the GPU device and the host's driver into the container (`--gpus all`).
 - **Docker Desktop vs Docker Engine on Linux.** Docker Desktop runs containers inside a VM, which can't reach the GPU. For GPU work, use the native engine (`docker-ce`).
 - **Pinning versions.** An image tag like `v0.10.0`, or a lockfile like `uv.lock`, freezes exact versions, so the setup can't change under you. `:latest` can change on every pull.

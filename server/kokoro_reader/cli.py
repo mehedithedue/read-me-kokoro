@@ -176,6 +176,26 @@ def best_engine() -> str:
     return "gpu" if nvidia_gpus() else "lite"
 
 
+def setup_engine(requested: str) -> str:
+    """Which engine setup installs. auto may detect a GPU, but the ~2.5 GB
+    CUDA download is opt-in (prompt defaults to N → lite). Explicit --engine
+    skips the question. Non-interactive (no TTY) also installs lite."""
+    if requested != "auto":
+        return requested
+    if best_engine() != "gpu":
+        return "lite"
+    gpus = nvidia_gpus()
+    name = gpus[0]["name"] if gpus else "an NVIDIA GPU"
+    if not sys.stdin.isatty():
+        info(f"Found {name}, but no terminal to ask — installing lite. "
+             "Pass --engine gpu for the ~2.5 GB CUDA install.")
+        return "lite"
+    if confirm(f"Found {name}. Install the gpu engine (~2.5 GB of CUDA libraries)?"):
+        return "gpu"
+    info("Installing lite instead. Pass --engine gpu later if you want CUDA.")
+    return "lite"
+
+
 def total_ram_gb() -> float | None:
     try:
         if Path("/proc/meminfo").exists():
@@ -322,8 +342,9 @@ def run_uv_sync(engine: str, attempts: int = 3):
 
 
 def cmd_setup(args):
-    engine = args.engine if args.engine != "auto" else best_engine()
-    info(f"Installing the {engine} engine" + (" (picked for this machine)" if args.engine == "auto" else ""))
+    engine = setup_engine(args.engine)
+    picked = args.engine == "auto"
+    info(f"Installing the {engine} engine" + (" (picked for this machine)" if picked else ""))
     if engine == "gpu":
         info("Downloads ONNX Runtime + NVIDIA CUDA libraries (~2.5 GB, no PyTorch). Nothing is installed system-wide.")
     else:
@@ -786,7 +807,8 @@ def build_parser():
         return sp
 
     s = add("setup", cmd_setup, "install an engine (one time)")
-    s.add_argument("--engine", choices=["auto", "gpu", "lite"], default="auto")
+    s.add_argument("--engine", choices=["auto", "gpu", "lite"], default="auto",
+                   help="auto asks before the ~2.5 GB GPU install (default answer: lite)")
     s.add_argument("--precision", choices=PRECISIONS, help="model: lite fp16 (default), int8 (smallest), fp32; gpu fp32")
 
     s = add("start", cmd_start, "start the server in the background")

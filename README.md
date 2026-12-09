@@ -77,23 +77,32 @@ git clone https://github.com/mehedithedue/read-me-kokoro.git
 Open `chrome://extensions` → turn on **Developer mode** → **Load unpacked** → choose `read-me-kokoro/extension`.
 Press **Alt+R** on any page. That's it: with no server it reads in the browser.
 
-**2. Optional: a local server** (faster). Needs [uv](https://docs.astral.sh/uv/getting-started/installation/), no sudo:
+**2. Optional: a local server** (faster). Needs [uv](https://docs.astral.sh/uv/getting-started/installation/), no sudo.
+
+**Lite** (recommended for most people, ~400 MB):
 
 ```bash
 cd read-me-kokoro
-./kokoro-reader setup     # picks GPU if you have NVIDIA, otherwise Lite
-./kokoro-reader start     # http://127.0.0.1:8880; the extension finds it automatically
+./kokoro-reader setup --engine lite
+./kokoro-reader start --engine lite   # http://127.0.0.1:8880; the extension finds it
 ```
 
-Windows: use `kokoro-reader.cmd`.
+**GPU** (NVIDIA only, ~2.5 GB of CUDA libraries — opt in):
+
+```bash
+./kokoro-reader setup --engine gpu
+./kokoro-reader start --engine gpu
+```
+
+Plain `./kokoro-reader setup` asks before the GPU download if it finds an NVIDIA card; the default answer installs Lite. Windows: use `kokoro-reader.cmd`.
 
 ## Commands
 
 | Command | Does |
 |---|---|
 | `./kokoro-reader doctor` | Checks this computer and recommends an engine |
-| `./kokoro-reader setup [--engine lite\|gpu]` | One-time install (models are checksum-verified) |
-| `./kokoro-reader start` · `stop` · `status` · `logs -f` | Run and watch the server; `stop` frees RAM, GPU memory and the port |
+| `./kokoro-reader setup --engine lite\|gpu` | One-time install (models are checksum-verified). Omit `--engine` to be asked |
+| `./kokoro-reader start --engine lite\|gpu` · `stop` · `status` · `logs -f` | Run and watch the server; `stop` frees RAM, GPU memory and the port |
 | `./kokoro-reader start --docker` | Same server in Docker (Lite 538 MB, GPU 5.2 GB image) |
 | `./kokoro-reader uninstall` | Removes models, engines and Docker images to free all the space |
 
